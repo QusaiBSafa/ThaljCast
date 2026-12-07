@@ -81,7 +81,8 @@ export function buildUrl(model: ModelDef, run: Date, window: FetchWindow, points
     forecast_hours: String(window.toHour),
     timezone: "GMT",
     cell_selection: "nearest",
-    elevation: "nan",
+    // One "nan" per coordinate (the API requires equal lengths): use the model cell as is, no elevation downscaling.
+    elevation: points.map(() => "nan").join(","),
   });
   return `${SINGLE_RUNS_URL}?${params.toString()}`;
 }
