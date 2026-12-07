@@ -1,0 +1,34 @@
+{
+  "name": "thaljcast",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "predev": "node scripts/copy-worker.mjs",
+    "dev": "next dev",
+    "prebuild": "node scripts/copy-worker.mjs",
+    "build": "next build",
+    "start": "next start",
+    "lint": "eslint",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "ingest": "tsx scripts/ingest/index.ts",
+    "make-demo": "tsx scripts/make-demo.ts"
+  },
+  "dependencies": {
+    "maplibre-gl": "^6.21.0",
+    "next": "16.5.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "@vercel/blob": "^2.9.0",
+    "eslint": "^10",
+    "eslint-config-next": "16.5.0",
+    "tsx": "^4.23.15",
+    "typescript": "^5",
+    "vitest": "^5.1.2"
+  }
+}

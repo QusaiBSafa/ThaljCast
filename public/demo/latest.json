@@ -1,0 +1,76 @@
+{
+  "schema": 1,
+  "generatedAt": "2026-12-07T06:00:00.000Z",
+  "demo": true,
+  "domain": {
+    "lat": [
+      27.5,
+      37
+    ],
+    "lon": [
+      32.5,
+      40
+    ]
+  },
+  "models": {
+    "ecmwf": {
+      "label": "ECMWF IFS 0.25° (demo)",
+      "source": "demo",
+      "run": "2026-12-07T00:00Z",
+      "availableAt": "2026-12-07T06:00Z",
+      "chunks": [
+        {
+          "url": "/demo/ecmwf-d01-07.tcf.gz",
+          "fromHour": 0,
+          "toHour": 168,
+          "stepHours": 3,
+          "grid": 0.25,
+          "bytes": 27491
+        },
+        {
+          "url": "/demo/ecmwf-d08-15.tcf.gz",
+          "fromHour": 168,
+          "toHour": 360,
+          "stepHours": 6,
+          "grid": 0.5,
+          "bytes": 7465
+        }
+      ],
+      "summary": {
+        "maxSnowCm": 15.8,
+        "maxRainMm": 22.6
+      }
+    },
+    "gfs": {
+      "label": "GFS 0.25° (demo)",
+      "source": "demo",
+      "run": "2026-12-07T00:00Z",
+      "availableAt": "2026-12-07T06:00Z",
+      "chunks": [
+        {
+          "url": "/demo/gfs-d01-07.tcf.gz",
+          "fromHour": 0,
+          "toHour": 168,
+          "stepHours": 3,
+          "grid": 0.25,
+          "bytes": 28936
+        },
+        {
+          "url": "/demo/gfs-d08-15.tcf.gz",
+          "fromHour": 168,
+          "toHour": 360,
+          "stepHours": 6,
+          "grid": 0.5,
+          "bytes": 7662
+        }
+      ],
+      "summary": {
+        "maxSnowCm": 18.3,
+        "maxRainMm": 26.1
+      }
+    }
+  },
+  "attribution": [
+    "demo"
+  ]
+}

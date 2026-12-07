@@ -1,0 +1,34 @@
+"use client";
+
+import { useEffect } from "react";
+import { t, type Lang } from "@/i18n/dict";
+
+export default function About({ lang, onClose, demo }: { lang: Lang; onClose: () => void; demo: boolean }) {
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [onClose]);
+
+  return (
+    <div className="modal-back" onClick={onClose}>
+      <div className="modal panel" role="dialog" aria-modal="true" aria-label={t(lang, "about.title")} onClick={(e) => e.stopPropagation()}>
+        <h2>{t(lang, "about.title")}</h2>
+        {demo && <p className="note">{t(lang, "banner.demo")}</p>}
+        <p>{t(lang, "about.body1")}</p>
+        <p>{t(lang, "about.body2")}</p>
+        <p>{t(lang, "about.body3")}</p>
+        <h3>{t(lang, "about.credits")}</h3>
+        <ul>
+          <li>{t(lang, "attrib.openmeteo")}</li>
+          <li>{t(lang, "attrib.ecmwf")}</li>
+          <li>{t(lang, "attrib.noaa")}</li>
+          <li>{t(lang, "attrib.map")}</li>
+        </ul>
+        <button className="btn primary" onClick={onClose} autoFocus>
+          {t(lang, "about.close")}
+        </button>
+      </div>
+    </div>
+  );
+}

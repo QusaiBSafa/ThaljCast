@@ -1,0 +1,124 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { searchPlaces, type Place } from "@/data/point";
+import type { ModelId } from "@/lib/manifest";
+import { t, type Lang } from "@/i18n/dict";
+import type { Layer, Theme } from "@/overlay/palette";
+
+export interface Freshness {
+  kind: "demo" | "ok" | "amber" | "red";
+  text: string;
+}
+
+interface Props {
+  lang: Lang;
+  langHref: string;
+  layer: Layer;
+  onLayer: (l: Layer) => void;
+  model: ModelId;
+  models: ModelId[];
+  onModel: (m: ModelId) => void;
+  fresh: Freshness;
+  theme: Theme;
+  onTheme: () => void;
+  onAbout: () => void;
+  domain: { lat: [number, number]; lon: [number, number] };
+  onPlace: (p: Place) => void;
+}
+
+export default function TopBar(p: Props) {
+  const { lang } = p;
+  const [q, setQ] = useState("");
+  const [results, setResults] = useState<Place[] | null>(null);
+  const seq = useRef(0);
+
+  useEffect(() => {
+    const term = q.trim();
+    if (term.length < 2) return;
+    const ac = new AbortController();
+    const mine = ++seq.current;
+    const id = setTimeout(() => {
+      searchPlaces(term, lang, p.domain, ac.signal)
+        .then((r) => mine === seq.current && setResults(r))
+        .catch(() => mine === seq.current && !ac.signal.aborted && setResults([]));
+    }, 300);
+    return () => {
+      clearTimeout(id);
+      ac.abort();
+    };
+  }, [q, lang, p.domain]);
+
+  const shown = q.trim().length >= 2 ? results : null;
+
+  const pick = (pl: Place) => {
+    setQ("");
+    setResults(null);
+    p.onPlace(pl);
+  };
+
+  return (
+    <header className="topbar panel">
+      <a className="brand" href={`/${lang}`} aria-label={t(lang, "app.name")}>
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+          <g stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" fill="none">
+            <path d="M12 2v20M3.3 7l17.4 10M3.3 17L20.7 7" />
+            <path d="M9.5 3.8L12 6l2.5-2.2M9.5 20.2L12 18l2.5 2.2M2.5 9.7L5.8 9l-.6-3.3M21.5 14.3L18.2 15l.6 3.3M2.5 14.3L5.8 15l-.6 3.3M21.5 9.7L18.2 9l.6-3.3" />
+          </g>
+        </svg>
+        <span>{t(lang, "app.name")}</span>
+      </a>
+      <div className="search">
+        <input
+          type="search"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && shown?.[0]) pick(shown[0]);
+            if (e.key === "Escape") setResults(null);
+          }}
+          placeholder={t(lang, "search.placeholder")}
+          aria-label={t(lang, "search.placeholder")}
+          autoComplete="off"
+        />
+        {shown && (
+          <ul className="results panel" role="listbox">
+            {shown.length === 0 && <li className="muted">{t(lang, "search.none")}</li>}
+            {shown.map((r) => (
+              <li key={`${r.lat},${r.lng}`}>
+                <button role="option" aria-selected="false" onClick={() => pick(r)}>
+                  <strong>{r.name}</strong>
+                  <small>{[r.detail, r.elevation != null ? `${r.elevation} ${t(lang, "unit.m")}` : ""].filter(Boolean).join(" · ")}</small>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      <div className="seg layer" role="radiogroup" aria-label="Layer">
+        {(["snow", "rain"] as const).map((l) => (
+          <button key={l} role="radio" aria-checked={p.layer === l} className={`${p.layer === l ? "on" : ""} l-${l}`} onClick={() => p.onLayer(l)}>
+            {t(lang, l === "snow" ? "layer.snow" : "layer.rain")}
+          </button>
+        ))}
+      </div>
+      <div className="seg" role="radiogroup" aria-label="Model">
+        {p.models.map((m) => (
+          <button key={m} role="radio" aria-checked={p.model === m} className={p.model === m ? "on" : ""} onClick={() => p.onModel(m)}>
+            {t(lang, m === "ecmwf" ? "model.ecmwf" : "model.gfs")}
+          </button>
+        ))}
+      </div>
+      <button className={`pill fresh ${p.fresh.kind}`} onClick={p.onAbout} title={t(lang, "about.info")}>
+        <i aria-hidden="true" />
+        <span>{p.fresh.text}</span>
+      </button>
+      <a className="icon-btn text" href={p.langHref} lang={lang === "ar" ? "en" : "ar"} hrefLang={lang === "ar" ? "en" : "ar"}>
+        {t(lang, "language")}
+      </a>
+      <button className="icon-btn" onClick={p.onTheme} aria-label={t(lang, "theme")} title={t(lang, "theme")}>
+        {p.theme === "dark" ? "☀" : "☾"}
+      </button>
+    </header>
+  );
+}

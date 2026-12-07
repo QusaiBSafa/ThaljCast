@@ -1,0 +1,63 @@
+import type { ModelId } from "../../src/lib/manifest";
+
+/** Only 00 and 12 UTC runs reach 15 days for both models. */
+export const ALLOWED_INIT_HOURS = [0, 12];
+/** Open-Meteo advises waiting 10 minutes after a run's availability time. */
+export const MIN_AGE_AFTER_AVAILABLE_MS = 10 * 60_000;
+
+export interface RunMeta {
+  init: Date;
+  availableAt: Date;
+}
+
+export type Decision = { fetch: true } | { fetch: false; reason: string };
+
+/** "2026-12-07T00:00Z", the format used in latest.json. */
+export function formatRun(d: Date): string {
+  return `${d.toISOString().slice(0, 16)}Z`;
+}
+
+export function parseRun(s: string): Date {
+  return new Date(s.endsWith("Z") ? s.replace("Z", ":00Z") : s);
+}
+
+/** "2026120700", the run folder name in Blob. */
+export function runKey(d: Date): string {
+  return d.toISOString().slice(0, 13).replace(/[-T]/g, "");
+}
+
+/** Value of the Single Runs API `run` parameter: UTC, no seconds, no zone. */
+export function apiRunParam(d: Date): string {
+  return d.toISOString().slice(0, 16);
+}
+
+export function decideRun(opts: { meta: RunMeta; currentRun?: string; now: Date; force: boolean }): Decision {
+  const { meta, currentRun, now, force } = opts;
+  if (!ALLOWED_INIT_HOURS.includes(meta.init.getUTCHours())) {
+    return { fetch: false, reason: `run ${formatRun(meta.init)} has init hour ${meta.init.getUTCHours()} (only 00 and 12 are used)` };
+  }
+  if (force) return { fetch: true };
+  if (currentRun && meta.init.getTime() <= parseRun(currentRun).getTime()) {
+    return { fetch: false, reason: `run ${formatRun(meta.init)} is not newer than published ${currentRun}` };
+  }
+  const age = now.getTime() - meta.availableAt.getTime();
+  if (age < MIN_AGE_AFTER_AVAILABLE_MS) {
+    return { fetch: false, reason: `run ${formatRun(meta.init)} became available less than 10 minutes ago` };
+  }
+  return { fetch: true };
+}
+
+/** Latest 00/12 UTC cycle that is at least delayHours old; used only if the metadata endpoint fails. */
+export function estimateRunMeta(now: Date, delayHours: number): RunMeta {
+  const cutoff = new Date(now.getTime() - delayHours * 3_600_000);
+  const cycleHour = cutoff.getUTCHours() >= 12 ? 12 : 0;
+  const init = new Date(Date.UTC(cutoff.getUTCFullYear(), cutoff.getUTCMonth(), cutoff.getUTCDate(), cycleHour));
+  return { init, availableAt: new Date(init.getTime() + delayHours * 3_600_000) };
+}
+
+/** URL of a run file, derived from the URL of another run's file of the same model (no list() needed). */
+export function urlForRun(knownUrl: string, knownRun: Date, targetRun: Date): string {
+  return knownUrl.replace(`/${runKey(knownRun)}/`, `/${runKey(targetRun)}/`);
+}
+
+export const ALL_MODELS: ModelId[] = ["ecmwf", "gfs"];

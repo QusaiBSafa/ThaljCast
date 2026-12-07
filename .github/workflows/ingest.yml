@@ -1,0 +1,79 @@
+name: ingest
+
+on:
+  schedule:
+    # Off the hour: GitHub is busiest at :00.
+    - cron: "7,37 * * * *"
+  workflow_dispatch:
+    inputs:
+      model:
+        description: Model to ingest
+        type: choice
+        options: [both, ecmwf, gfs]
+        default: both
+      force:
+        description: Ignore the "newer run" and availability checks
+        type: boolean
+        default: false
+
+concurrency:
+  group: ingest
+  cancel-in-progress: false
+
+jobs:
+  ingest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Ingest
+        env:
+          BLOB_READ_WRITE_TOKEN: ${{ secrets.BLOB_READ_WRITE_TOKEN }}
+          REVALIDATE_SECRET: ${{ secrets.REVALIDATE_SECRET }}
+          MANIFEST_URL: ${{ vars.MANIFEST_URL }}
+          SITE_URL: ${{ vars.SITE_URL }}
+          INPUT_MODEL: ${{ inputs.model }}
+          INPUT_FORCE: ${{ inputs.force }}
+        run: |
+          args=()
+          if [ -n "$INPUT_MODEL" ] && [ "$INPUT_MODEL" != "both" ]; then args+=(--model "$INPUT_MODEL"); fi
+          if [ "$INPUT_FORCE" = "true" ]; then args+=(--force); fi
+          npm run ingest -- "${args[@]}"
+
+  # GitHub disables scheduled workflows after 60 days without repository activity.
+  # On the 1st of each month (UTC) the first scheduled run of the day commits a small file.
+  # The default branch must allow pushes from github-actions[bot] (no blocking branch protection).
+  heartbeat:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Is it the 1st?
+        id: day
+        run: echo "first=$([ "$(date -u +%d)" = "01" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        if: steps.day.outputs.first == 'true'
+      - name: Commit heartbeat (first run of the day only)
+        if: steps.day.outputs.first == 'true'
+        run: |
+          today="$(date -u +%F)"
+          if grep -q "\"$today\"" status/heartbeat.json 2>/dev/null; then
+            echo "heartbeat already written today"
+            exit 0
+          fi
+          mkdir -p status
+          printf '{\n  "lastHeartbeat": "%s"\n}\n' "$today" > status/heartbeat.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add status/heartbeat.json
+          git commit -m "chore: heartbeat [skip ci]"
+          git push
