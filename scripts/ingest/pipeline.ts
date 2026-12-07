@@ -3,8 +3,8 @@ import { buildChunk, CHUNKS, chunkGrid, fetchWindow, type BuiltChunk, type Chunk
 import type { Args, Env } from "./cli";
 import { gridPoints, splitBatches } from "./grid";
 import { mergeManifest } from "./manifestBuild";
-import { getModel, MAX_BATCH_POINTS, parseBatch, type DataSource, type ModelDef, type PointHourly } from "./openmeteo";
-import { decideRun, formatRun, latestAllowedRun, parseRun, runKey, urlForRun } from "./runs";
+import { describeResponse, getModel, MAX_BATCH_POINTS, parseBatch, type DataSource, type ModelDef, type PointHourly } from "./openmeteo";
+import { decideRun, formatRun, latestAllowedRun, parseRun, runKey, urlForRun, type RunMeta } from "./runs";
 import type { Store } from "./store";
 
 export interface Deps {
@@ -33,6 +33,7 @@ async function fetchChunkPoints(
   for (const [i, batch] of batches.entries()) {
     console.log(`${model.id} ${def.name}: batch ${i + 1}/${batches.length} (${batch.length} points)`);
     const json = await source.batch(model, run, def.name, i, fetchWindow(def), batch);
+    if (i === 0) console.log(`${model.id} ${def.name}: first location: ${describeResponse(json)}`);
     out.push(...parseBatch(json, run, model, batch.length));
   }
   return out;
@@ -46,6 +47,19 @@ function chunkEntry(built: BuiltChunk, url: string): ManifestChunk {
 /** Everything for one model. Nothing is uploaded until every chunk is fetched, built and validated. */
 async function ingestModel(model: ModelDef, args: Args, deps: Deps, current: Manifest | null): Promise<ModelResult | null> {
   const meta = latestAllowedRun(await deps.source.runMeta(model));
+  try {
+    return await ingestRun(model, args, deps, current, meta);
+  } catch (err) {
+    // The newest run can be listed as available before its data is in the Single Runs archive: it then
+    // comes back empty. Fall back once to the 00/12 run before it.
+    if (!(err as Error).message.includes("cells are finite")) throw err;
+    const earlier = { init: new Date(meta.init.getTime() - 12 * 3_600_000), availableAt: new Date(meta.availableAt.getTime() - 12 * 3_600_000) };
+    console.warn(`${model.id}: run ${formatRun(meta.init)} has no data yet (${(err as Error).message}); trying ${formatRun(earlier.init)}`);
+    return await ingestRun(model, args, deps, current, earlier);
+  }
+}
+
+async function ingestRun(model: ModelDef, args: Args, deps: Deps, current: Manifest | null, meta: RunMeta): Promise<ModelResult | null> {
   const decision = decideRun({
     meta,
     currentRun: current?.models[model.id]?.run,

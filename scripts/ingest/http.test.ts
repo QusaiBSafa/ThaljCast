@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { getJson, HttpError, type HttpDeps } from "./http";
-import { buildUrl, batchWeight, getModel, hourlyVariables } from "./openmeteo";
+import { buildUrl, batchWeight, describeResponse, getModel, hourlyVariables, parseBatch } from "./openmeteo";
 import { callWeight, createPacer } from "./pacing";
 
 function fakeHttp(responses: (Response | Error)[]): HttpDeps & { sleeps: number[]; calls: number } {
@@ -108,5 +108,30 @@ describe("buildUrl", () => {
 
   it("lets the environment override the model id", () => {
     expect(getModel("gfs", { OPENMETEO_MODEL_GFS: "ncep_gfs025" }).apiModel).toBe("ncep_gfs025");
+  });
+});
+
+describe("parseBatch / describeResponse", () => {
+  const run = new Date("2026-12-07T00:00:00Z");
+  const json = {
+    hourly: {
+      time: ["2026-12-07T01:00", "2026-12-07T02:00", "2026-12-07T03:00"],
+      precipitation: [0.5, -0.09, null],
+      snowfall: [0, -0.01, 0.2],
+      freezing_level_height: [2000, 2100, 2200],
+    },
+  };
+  it("clamps tiny negative accumulations to zero and keeps nulls missing", () => {
+    const [p] = parseBatch(json, run, getModel("gfs", {}), 1);
+    expect(p.precip[1]).toBeCloseTo(0.5);
+    expect(p.precip[2]).toBe(0);
+    expect(Number.isNaN(p.precip[3])).toBe(true);
+    expect(p.snow[2]).toBe(0);
+  });
+  it("summarises a response for the log", () => {
+    expect(describeResponse(json)).toBe(
+      "3 hours 2026-12-07T01:00..2026-12-07T03:00, non-null: precipitation=2 snowfall=3 freezing_level_height=3",
+    );
+    expect(describeResponse({})).toBe("no hourly data in the response");
   });
 });

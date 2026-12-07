@@ -99,11 +99,24 @@ function numericSeries(hourly: HourlyJson, name: string): (number | null)[] {
   return (hourly[name] as (number | null)[] | undefined) ?? [];
 }
 
-function fill(target: Float32Array, hours: number[], values: (number | null)[]): void {
+/** `nonNegative`: accumulations from differenced model fields can come out slightly below zero (-0.09 mm). */
+function fill(target: Float32Array, hours: number[], values: (number | null)[], nonNegative = false): void {
   for (let i = 0; i < hours.length; i++) {
     const v = values[i];
-    if (hours[i] >= 0 && typeof v === "number") target[hours[i]] = v;
+    if (hours[i] >= 0 && typeof v === "number") target[hours[i]] = nonNegative && v < 0 && v > -1 ? 0 : v;
   }
+}
+
+/** One line describing a raw response (first location), for the log when a run looks empty. */
+export function describeResponse(json: unknown): string {
+  const loc = (Array.isArray(json) ? json[0] : json) as { hourly?: HourlyJson } | undefined;
+  const h = loc?.hourly;
+  if (!h?.time) return "no hourly data in the response";
+  const counts = Object.keys(h)
+    .filter((k) => k !== "time")
+    .map((k) => `${k}=${(h[k] as unknown[]).filter((v) => typeof v === "number").length}`)
+    .join(" ");
+  return `${h.time.length} hours ${h.time[0]}..${h.time[h.time.length - 1]}, non-null: ${counts}`;
 }
 
 function parseLocation(loc: { hourly?: HourlyJson }, run: Date, model: ModelDef): PointHourly {
@@ -119,8 +132,8 @@ function parseLocation(loc: { hourly?: HourlyJson }, run: Date, model: ModelDef)
     snow: new Float32Array(MAX_HOUR + 1).fill(NaN),
     frzlvl: new Float32Array(MAX_HOUR + 1).fill(NaN),
   };
-  fill(point.precip, hours, numericSeries(hourly, "precipitation"));
-  fill(point.snow, hours, numericSeries(hourly, "snowfall"));
+  fill(point.precip, hours, numericSeries(hourly, "precipitation"), true);
+  fill(point.snow, hours, numericSeries(hourly, "snowfall"), true);
   fill(point.frzlvl, hours, numericSeries(hourly, "freezing_level_height"));
   if (model.pressureFallback) deriveFreezingLevel(point.frzlvl, hours, hourly);
   return point;
