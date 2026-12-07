@@ -15,7 +15,7 @@ export interface PointForecast {
   snowLineM: number | null;
 }
 
-const OPEN_METEO_MODEL: Record<ModelId, string> = { ecmwf: "ecmwf_ifs025", gfs: "gfs025" };
+const OPEN_METEO_MODEL: Record<ModelId, string> = { ecmwf: "ecmwf_ifs025", gfs: "gfs_seamless" };
 const SNOW_RATIO = 0.7;
 
 type Hourly = Record<string, unknown>;

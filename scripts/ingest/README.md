@@ -19,7 +19,7 @@ npm test                                       # unit tests, no network needed
 | `BLOB_READ_WRITE_TOKEN` (secret) | Blob uploads and deletes (read by `@vercel/blob`) |
 | `MANIFEST_URL` | Public URL of `manifest/latest.json`; 404 means nothing published yet |
 | `SITE_URL`, `REVALIDATE_SECRET` (secret) | `POST $SITE_URL/api/revalidate` after publishing; failure is only a warning |
-| `OPENMETEO_MODEL_ECMWF`, `OPENMETEO_MODEL_GFS` | Optional override of the Open-Meteo `models` id (defaults `ecmwf_ifs025`, `gfs025`) |
+| `OPENMETEO_MODEL_ECMWF`, `OPENMETEO_MODEL_GFS` | Optional override of the Open-Meteo `models` id (defaults `ecmwf_ifs025`, `gfs013`; `gfs025` has no precipitation or snowfall) |
 
 Dry runs need none of these.
 

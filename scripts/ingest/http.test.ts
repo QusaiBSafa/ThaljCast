@@ -64,7 +64,8 @@ describe("call weight and pacing", () => {
     const gfs = getModel("gfs", {});
     const ecmwf = getModel("ecmwf", {});
     const week = { fromHour: 1, toHour: 168 };
-    expect(batchWeight(gfs, week, 250)).toBe(250);
+    expect(hourlyVariables(gfs)).toHaveLength(11);
+    expect(batchWeight(gfs, week, 250)).toBeCloseTo(275, 6);
     expect(hourlyVariables(ecmwf)).toHaveLength(11);
     expect(batchWeight(ecmwf, week, 250)).toBeCloseTo(275, 6);
   });
@@ -103,7 +104,8 @@ describe("buildUrl", () => {
     expect(url.searchParams.get("elevation")).toBe("nan,nan");
     expect(url.searchParams.has("start_hour")).toBe(false);
     expect(url.searchParams.has("end_hour")).toBe(false);
-    expect(url.searchParams.get("hourly")).toBe("precipitation,snowfall,freezing_level_height");
+    expect(url.searchParams.get("models")).toBe("gfs013");
+    expect(url.searchParams.get("hourly")?.startsWith("precipitation,snowfall,freezing_level_height,")).toBe(true);
   });
 
   it("lets the environment override the model id", () => {

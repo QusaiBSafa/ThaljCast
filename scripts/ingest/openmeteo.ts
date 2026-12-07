@@ -38,10 +38,12 @@ export function getModel(id: ModelId, env: Env): ModelDef {
     },
     gfs: {
       id: "gfs",
-      label: "GFS 0.25°",
-      apiModel: "gfs025",
+      label: "GFS 0.11°",
+      // gfs025 has no precipitation or snowfall (live run: both entirely null); only the 0.11° model
+      // (gfs013) has them. It has no freezing_level_height, so derive it from pressure levels as for ECMWF.
+      apiModel: "gfs013",
       metaDomain: "ncep_gfs025",
-      pressureFallback: false,
+      pressureFallback: true,
       fallbackDelayHours: 6,
     },
   };
