@@ -24,9 +24,9 @@ jobs:
   ingest:
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    # Secrets and variables are stored as "production" environment secrets and variables, which
+    # Secrets and variables are stored as "prod" environment secrets and variables, which
     # are only visible to jobs that name the environment. (Repository-level ones work without it.)
-    environment: production
+    environment: prod
     permissions:
       contents: read
     steps:
