@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { apiRunParam, decideRun, estimateRunMeta, formatRun, parseRun, runKey, urlForRun } from "./runs";
+import { apiRunParam, decideRun, estimateRunMeta, latestAllowedRun, formatRun, parseRun, runKey, urlForRun } from "./runs";
 
 const d = (s: string) => new Date(s);
 const meta = (init: string, availableAt: string) => ({ init: d(init), availableAt: d(availableAt) });
@@ -43,6 +43,17 @@ describe("decideRun", () => {
       const m = meta(`2026-12-07T${hour}:00:00Z`, "2026-12-07T11:00:00Z");
       expect(decideRun({ meta: m, now: d("2026-12-07T20:00:00Z"), force: false }).fetch).toBe(false);
     }
+  });
+
+  it("steps a 06 or 18 run back to the 00 or 12 run before it", () => {
+    const a = latestAllowedRun(meta("2026-12-07T06:00:00Z", "2026-12-07T10:00:00Z"));
+    expect(a.init.toISOString()).toBe("2026-12-07T00:00:00.000Z");
+    expect(a.availableAt.toISOString()).toBe("2026-12-07T04:00:00.000Z");
+    const b = latestAllowedRun(meta("2026-12-07T18:00:00Z", "2026-12-07T22:30:00Z"));
+    expect(b.init.toISOString()).toBe("2026-12-07T12:00:00.000Z");
+    expect(b.availableAt.toISOString()).toBe("2026-12-07T16:30:00.000Z");
+    const keep = meta("2026-12-07T12:00:00Z", "2026-12-07T16:00:00Z");
+    expect(latestAllowedRun(keep)).toBe(keep);
   });
 
   it("skips a run that became available less than 10 minutes ago", () => {

@@ -31,6 +31,18 @@ export function apiRunParam(d: Date): string {
   return d.toISOString().slice(0, 16);
 }
 
+/**
+ * The metadata endpoint reports the newest run of any cycle (00, 06, 12, 18). Only 00 and 12 reach 15
+ * days, so a 06 or 18 run is replaced by the 00 or 12 run just before it (the same availability delay).
+ */
+export function latestAllowedRun(meta: RunMeta): RunMeta {
+  const hour = meta.init.getUTCHours();
+  if (ALLOWED_INIT_HOURS.includes(hour)) return meta;
+  const back = (hour % 12) * 3_600_000 + meta.init.getUTCMinutes() * 60_000;
+  const init = new Date(meta.init.getTime() - back);
+  return { init, availableAt: new Date(meta.availableAt.getTime() - back) };
+}
+
 export function decideRun(opts: { meta: RunMeta; currentRun?: string; now: Date; force: boolean }): Decision {
   const { meta, currentRun, now, force } = opts;
   if (!ALLOWED_INIT_HOURS.includes(meta.init.getUTCHours())) {

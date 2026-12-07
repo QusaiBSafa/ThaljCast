@@ -4,7 +4,7 @@ import type { Args, Env } from "./cli";
 import { gridPoints, splitBatches } from "./grid";
 import { mergeManifest } from "./manifestBuild";
 import { getModel, MAX_BATCH_POINTS, parseBatch, type DataSource, type ModelDef, type PointHourly } from "./openmeteo";
-import { decideRun, formatRun, parseRun, runKey, urlForRun } from "./runs";
+import { decideRun, formatRun, latestAllowedRun, parseRun, runKey, urlForRun } from "./runs";
 import type { Store } from "./store";
 
 export interface Deps {
@@ -45,7 +45,7 @@ function chunkEntry(built: BuiltChunk, url: string): ManifestChunk {
 
 /** Everything for one model. Nothing is uploaded until every chunk is fetched, built and validated. */
 async function ingestModel(model: ModelDef, args: Args, deps: Deps, current: Manifest | null): Promise<ModelResult | null> {
-  const meta = await deps.source.runMeta(model);
+  const meta = latestAllowedRun(await deps.source.runMeta(model));
   const decision = decideRun({
     meta,
     currentRun: current?.models[model.id]?.run,
