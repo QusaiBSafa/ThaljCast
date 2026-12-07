@@ -18,6 +18,9 @@ export default function About({ lang, onClose, demo }: { lang: Lang; onClose: ()
         <p>{t(lang, "about.body1")}</p>
         <p>{t(lang, "about.body2")}</p>
         <p>{t(lang, "about.body3")}</p>
+        <p>
+          <a href={`/${lang}/snow`}>{t(lang, "snow.pages")}</a>
+        </p>
         <h3>{t(lang, "about.credits")}</h3>
         <ul>
           <li>{t(lang, "attrib.openmeteo")}</li>

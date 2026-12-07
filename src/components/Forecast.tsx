@@ -1,17 +1,20 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { Map as MapLibreMap } from "maplibre-gl";
 import { summarizeArea } from "@/data/area";
 import type { Place } from "@/data/point";
 import { buildStores } from "@/data/store";
 import { dayKey, fmtAgo, fmtDayLong } from "@/lib/format";
 import { isManifest, type Manifest, type ModelId } from "@/lib/manifest";
+import { trackAreaDrawn, trackLayerSwitch, trackModeSwitch, trackModelSwitch, trackPointOpened } from "@/lib/analytics";
+import { ringAreaKm2 } from "@/lib/grid";
 import { loadShapes, MAX_SHAPES, saveShapes, type Shape, type ShapeKind } from "@/lib/shapes";
 import { t, type Lang } from "@/i18n/dict";
 import { colors, thresholds, type Layer, type Mode, type Theme } from "@/overlay/palette";
 import { FieldRenderer } from "@/overlay/render";
+import { overlayData } from "@/overlay/vectorLayer";
 import About from "./About";
 import AreaSummary from "./AreaSummary";
 import DrawLayer from "./DrawLayer";
@@ -19,7 +22,7 @@ import Legend from "./Legend";
 import PointPopup from "./PointPopup";
 import Timeline, { type DayInfo } from "./Timeline";
 import TopBar, { type Freshness } from "./TopBar";
-import type { FlyTarget } from "./MapView";
+import type { FlyTarget, OverlayInput } from "./MapView";
 
 const MapView = dynamic(() => import("./MapView"), { ssr: false });
 
@@ -229,27 +232,35 @@ function ForecastApp({ lang, initialManifest }: Props) {
 
   // ---- Overlay image ----
   const fineGrid = store?.fineGrid ?? null;
+  // Vector contours by default; ?overlay=raster selects the raster fallback (also used if contouring fails)
+  const [rasterOnly] = useState(() => new URLSearchParams(window.location.search).get("overlay") === "raster");
   const renderer = useMemo(
-    () => (fineGrid ? new FieldRenderer(fineGrid, window.innerWidth < 700 ? 560 : 800) : null),
-    [fineGrid],
+    () => (fineGrid && rasterOnly ? new FieldRenderer(fineGrid, window.innerWidth < 700 ? 560 : 800) : null),
+    [fineGrid, rasterOnly],
   );
   const field = useMemo(() => {
     if (!store || !loadedKey.startsWith("1")) return null;
     return mode === "step" ? store.layerValues(stepIdx, layer) : store.total(stepIdx, layer, startIdx);
   }, [store, loadedKey, stepIdx, layer, mode, startIdx]);
   const uncertain = !!step && mode === "step" && step.hour - step.stepHours >= FAR_HOURS;
-  const image = useMemo(
-    () =>
-      renderer && field
-        ? renderer.render(field, {
-            thresholds: thresholds(layer, mode),
-            colors: colors(layer, theme),
-            alpha: theme === "dark" ? 0.85 : 0.78,
-            uncertain,
-          })
-        : null,
-    [renderer, field, layer, mode, theme, uncertain],
-  );
+  const overlay: OverlayInput | null = useMemo(() => {
+    if (!fineGrid || !field) return null;
+    const style = {
+      thresholds: thresholds(layer, mode),
+      colors: colors(layer, theme),
+      alpha: theme === "dark" ? 0.85 : 0.78,
+      uncertain,
+    };
+    if (!rasterOnly) {
+      try {
+        return { kind: "vector", data: overlayData(field, fineGrid, style), colors: style.colors };
+      } catch (e) {
+        console.warn("contour overlay failed, using raster", e);
+      }
+    }
+    const r = renderer ?? new FieldRenderer(fineGrid, window.innerWidth < 700 ? 560 : 800);
+    return { kind: "raster", image: r.render(field, style), coordinates: r.coordinates };
+  }, [fineGrid, field, layer, mode, theme, uncertain, rasterOnly, renderer]);
 
   // ---- Playback ----
   useEffect(() => {
@@ -262,6 +273,30 @@ function ForecastApp({ lang, initialManifest }: Props) {
     }, 350);
     return () => clearInterval(id);
   }, [playing, store, startIdx]);
+
+  // ---- Layout: panels above the timeline follow its real height (it wraps differently per language and width) ----
+  const appRef = useRef<HTMLDivElement>(null);
+  const timelineReady = !!(store && ready && step);
+  useLayoutEffect(() => {
+    const app = appRef.current;
+    if (!app) return;
+    const measure = () => {
+      const tl = app.querySelector<HTMLElement>(".timeline");
+      if (!tl) return;
+      const a = app.getBoundingClientRect();
+      // --tl-h: distance from the app's bottom edge to the timeline's top, minus the timeline's own 12 px inset
+      const h = Math.round(a.bottom - tl.getBoundingClientRect().top - 12);
+      if (h > 0) app.style.setProperty("--tl-h", `${h}px`);
+      // --top-h: bottom of the top bar and banners, so sheets never slide under them
+      const top = app.querySelector<HTMLElement>(".top-stack");
+      if (top) app.style.setProperty("--top-h", `${Math.round(top.getBoundingClientRect().bottom - a.top)}px`);
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(app);
+    for (const el of app.querySelectorAll(".timeline, .top-stack")) ro.observe(el);
+    return () => ro.disconnect();
+  }, [timelineReady]);
 
   // ---- URL state ----
   useEffect(() => {
@@ -287,6 +322,7 @@ function ForecastApp({ lang, initialManifest }: Props) {
       if (tool || Date.now() < suppressClickUntil.current) return;
       setSelShape(null);
       setPoint({ lat, lng });
+      trackPointOpened("tap");
     },
     [tool],
   );
@@ -295,6 +331,7 @@ function ForecastApp({ lang, initialManifest }: Props) {
     (p: Place) => {
       setSelShape(null);
       setPoint({ lat: p.lat, lng: p.lng, label: p.name });
+      trackPointOpened("search");
       fly(p.lng, p.lat, 9);
     },
     [fly],
@@ -306,6 +343,7 @@ function ForecastApp({ lang, initialManifest }: Props) {
       (pos) => {
         setSelShape(null);
         setPoint({ lat: pos.coords.latitude, lng: pos.coords.longitude, label: t(lang, "my.location") });
+        trackPointOpened("location");
         fly(pos.coords.longitude, pos.coords.latitude, 9);
       },
       () => setToast(t(lang, "my.denied")),
@@ -332,6 +370,7 @@ function ForecastApp({ lang, initialManifest }: Props) {
     setShapes((all) => [...all, s].slice(0, MAX_SHAPES));
     setSelShape(s.id);
     setTool(null);
+    trackAreaDrawn(kind, ringAreaKm2(ring));
   }, []);
   const cancelTool = useCallback(() => setTool(null), []);
 
@@ -377,13 +416,13 @@ function ForecastApp({ lang, initialManifest }: Props) {
   const langHref = `/${otherLang}${window.location.search}`;
 
   const failed = loadFailed;
+  const sheetOpen = (!!point && !tool) || (selIndex >= 0 && !tool && !!step);
   return (
-    <div className="app" data-layer={layer} data-testid="app">
+    <div ref={appRef} className="app" data-layer={layer} data-sheet={sheetOpen ? "" : undefined} data-testid="app">
       <MapView
         lang={lang}
         theme={theme}
-        renderer={renderer}
-        image={image}
+        overlay={overlay}
         domain={manifest?.domain ?? { lat: [27.5, 37], lon: [32.5, 40] }}
         marker={point}
         flyTo={flyTo}
@@ -411,10 +450,10 @@ function ForecastApp({ lang, initialManifest }: Props) {
         lang={lang}
         langHref={langHref}
         layer={layer}
-        onLayer={setLayer}
+        onLayer={(l) => { setLayer(l); trackLayerSwitch(l); }}
         model={activeModel}
         models={models.length ? models : ["ecmwf", "gfs"]}
-        onModel={setModel}
+        onModel={(m) => { setModel(m); trackModelSwitch(m); }}
         fresh={fresh}
         theme={theme}
         onTheme={() => setTheme((x) => (x === "dark" ? "light" : "dark"))}
@@ -515,7 +554,7 @@ function ForecastApp({ lang, initialManifest }: Props) {
           }}
           onStep={(i) => setSelMs(store.steps[i].ms)}
           onPlay={() => setPlaying((p) => !p)}
-          onMode={setMode}
+          onMode={(m) => { setMode(m); trackModeSwitch(m); }}
         />
       ) : (
         <div className="timeline panel loading" role="status">{t(lang, "loading")}</div>

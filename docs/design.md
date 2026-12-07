@@ -133,7 +133,10 @@ The prototype shows four options side by side over the same data (`prototype.htm
 **Recommendation: A, smooth contour bands with a soft outline at the "any snow" edge (0.5 cm).** For days 8–15 the same renderer switches to **D-style**: 2 classes ("possible" and "likely heavy") with a dashed outline and lighter fill, so the look itself says "less certain". Runner-up: C (heat) for rain-only, if testing shows people prefer it.
 
 Rendering details:
-- Band edges are anti-aliased over about 1.5 px, and the field is bilinear, so band shapes are smooth and not blocky.
+- Bands are **vector contours** (`src/overlay/contours.ts`, `vectorLayer.ts`). The grid is upsampled 8× with a monotone cubic spline (`interp.ts`). This is smooth, it passes through every grid value, and it never overshoots, so it makes no negative values and no false peaks. Marching squares then traces each threshold into GeoJSON, and MapLibre draws the result with its own anti-aliasing. Edges stay crisp at every zoom and pixel ratio. Days 8–15 (0.5°) are moved onto the 0.25° grid with the same spline, so they show no diamond-shaped artefacts.
+- A darker 1 px line marks the lowest threshold. Faint lines separate the inner bands. Contour lines are not drawn where a wet area is cut off by the edge of the data domain.
+- A raster fallback (`render.ts`, same spline) is used with `?overlay=raster` or if contouring fails.
+- Cost on a desktop CPU: about 5–9 ms per step for contouring, versus 16–18 ms for the old 800 px raster. Tiling then runs in MapLibre's worker.
 - Overlay opacity is 0.78 (light theme) or 0.85 (dark theme). Basemap labels render *above* the overlay so towns stay readable.
 - Values below the first threshold are fully transparent. There is no "zero" colour.
 

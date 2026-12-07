@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { fetchPoint, type PointBucket, type PointForecast } from "@/data/point";
 import type { ModelStore } from "@/data/store";
-import { sampleBilinear } from "@/lib/grid";
+import { sampleMonotoneAt } from "@/overlay/interp";
 import { fmtNum } from "@/lib/format";
 import type { ModelId } from "@/lib/manifest";
 import { t, type Lang } from "@/i18n/dict";
@@ -50,7 +50,7 @@ export default function PointPopup({ lang, point, layer, model, store, stepIdx, 
       store.steps.forEach((s, i) => {
         if (s.ms < nowMs || s.ms > nowMs + 48 * 3600e3) return;
         const v = store.layerValues(i, layer);
-        const x = v ? sampleBilinear(v, g, point.lng, point.lat) : NaN;
+        const x = v ? sampleMonotoneAt(v, g, point.lng, point.lat) : NaN;
         out.push({ ms: s.ms, v: Number.isFinite(x) ? x : 0 });
       });
       return out;
@@ -61,7 +61,7 @@ export default function PointPopup({ lang, point, layer, model, store, stepIdx, 
   const gridValue = useMemo(() => {
     const v = store?.layerValues(stepIdx, layer);
     if (!v || !store?.fineGrid) return null;
-    const x = sampleBilinear(v, store.fineGrid, point.lng, point.lat);
+    const x = sampleMonotoneAt(v, store.fineGrid, point.lng, point.lat);
     return Number.isFinite(x) ? x : null;
   }, [store, stepIdx, layer, point.lat, point.lng]);
 

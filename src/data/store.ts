@@ -1,5 +1,5 @@
 import { parseTcf, type TcfFile, type TcfGrid } from "@/lib/tcf";
-import { sampleBilinear } from "@/lib/grid";
+import { resampleMonotone } from "@/overlay/interp";
 import type { Manifest, ManifestModel, ModelId } from "@/lib/manifest";
 import type { Layer } from "@/overlay/palette";
 
@@ -118,13 +118,14 @@ export class ModelStore {
       if (!file.hasVar(name)) return null;
       const src = file.get(name, step.idx);
       if (file === base) return src;
-      const out = new Float32Array(fine.ny * fine.nx);
-      for (let y = 0; y < fine.ny; y++) {
-        for (let x = 0; x < fine.nx; x++) {
-          out[y * fine.nx + x] = sampleBilinear(src, file.header.grid, fine.lon0 + fine.dlon * x, fine.lat0 + fine.dlat * y);
-        }
-      }
-      return out;
+      // Coarser chunk (days 8-15 at 0.5 degrees): monotone cubic onto the fine grid. Bilinear left
+      // diamond-shaped artefacts at the coarse cell size once drawn; this keeps values in range.
+      const cg = file.header.grid;
+      const xs = new Float64Array(fine.nx);
+      const ys = new Float64Array(fine.ny);
+      for (let x = 0; x < fine.nx; x++) xs[x] = (fine.lon0 + fine.dlon * x - cg.lon0) / cg.dlon;
+      for (let y = 0; y < fine.ny; y++) ys[y] = (fine.lat0 + fine.dlat * y - cg.lat0) / cg.dlat;
+      return resampleMonotone(src, cg.nx, cg.ny, xs, ys, name === "frzlvl" ? NaN : 0);
     };
     const precip = get("precip");
     const snow = get("snow");

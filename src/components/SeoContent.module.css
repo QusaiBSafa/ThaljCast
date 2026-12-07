@@ -1,0 +1,56 @@
+/*
+ * "overlay" variant: on the map page the section sits in the HTML for crawlers and screen readers,
+ * and opens as a scrollable panel when the URL hash is #about-forecast (a plain link opens it,
+ * no JavaScript needed). It must be reachable from a visible link in the UI.
+ */
+.overlay {
+  display: none;
+}
+.overlay:target {
+  display: block;
+  position: fixed;
+  inset: 0;
+  z-index: 55;
+  overflow: auto;
+  background: var(--bg, #eef3f9);
+  color: var(--text, #111);
+}
+.inner {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 24px 18px 48px;
+  line-height: 1.6;
+}
+.inline .inner {
+  padding: 0;
+}
+.close {
+  display: inline-block;
+  margin-bottom: 12px;
+  color: var(--accent, #1e6bd6);
+}
+.faq details {
+  border-top: 1px solid var(--line, rgba(127, 127, 127, 0.3));
+  padding: 10px 0;
+}
+.faq summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.faq p {
+  margin: 8px 0 0;
+}
+.towns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding: 0;
+  list-style: none;
+}
+.towns a {
+  color: var(--accent, #1e6bd6);
+}
+.note {
+  font-size: 0.9em;
+  opacity: 0.8;
+}

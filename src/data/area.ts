@@ -1,4 +1,5 @@
-import { pointInRing, ringAreaKm2, sampleBilinear } from "@/lib/grid";
+import { pointInRing, ringAreaKm2 } from "@/lib/grid";
+import { sampleMonotoneAt } from "@/overlay/interp";
 import type { Layer } from "@/overlay/palette";
 import type { ModelStore } from "./store";
 
@@ -56,7 +57,7 @@ export function summarizeArea(
       });
       avg = n ? sum / n : 0;
     } else {
-      const s = sampleBilinear(v, g, cLon, cLat);
+      const s = sampleMonotoneAt(v, g, cLon, cLat);
       avg = Number.isFinite(s) ? s : 0;
     }
     const step = store.steps[k];

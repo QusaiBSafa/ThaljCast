@@ -114,7 +114,8 @@ button {
 .top-stack > * {
   pointer-events: auto;
 }
-.maplibregl-ctrl-top-right {
+.maplibregl-ctrl-top-right,
+.maplibregl-ctrl-top-left {
   margin-top: 80px;
 }
 
@@ -315,6 +316,8 @@ button {
   top: 50%;
   transform: translateY(-50%);
   display: grid;
+  grid-auto-flow: column;
+  grid-template-rows: repeat(5, auto);
   gap: 6px;
   padding: 6px;
   z-index: 4;
@@ -382,7 +385,7 @@ button {
   bottom: calc(var(--tl-h) + 22px);
   width: 340px;
   max-width: calc(100vw - 24px);
-  max-height: calc(100dvh - var(--tl-h) - 150px);
+  max-height: calc(100dvh - var(--tl-h) - var(--top-h, 120px) - 44px);
   overflow: auto;
   padding: 14px;
   z-index: 6;
@@ -704,27 +707,47 @@ button {
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .maplibregl-ctrl-top-right {
+  .maplibregl-ctrl-top-right,
+  .maplibregl-ctrl-top-left {
     display: none;
   }
+  /* --tl-h and --lg-h are measured at runtime (Forecast.tsx); the values above are fallbacks.
+     Legend sits on the start side just above the timeline, the tools on the end side beside it,
+     growing into a second column instead of upwards into the banners. */
   .tools {
     top: auto;
-    bottom: calc(var(--tl-h) + 80px);
+    inset-inline-start: auto;
+    inset-inline-end: 12px;
+    bottom: calc(var(--tl-h) + 22px);
     transform: none;
+    grid-auto-flow: column;
+    grid-template-rows: repeat(4, auto);
+    gap: 4px;
+    padding: 4px;
+  }
+  .tool {
+    width: 40px;
+    height: 40px;
   }
   .legend {
     bottom: calc(var(--tl-h) + 22px);
     inset-inline-start: 12px;
     padding: 6px 8px 8px;
+    max-width: calc(100vw - 92px);
   }
   .legend-strip li {
-    width: 36px;
+    width: 34px;
   }
   .sheet {
     inset-inline: 12px;
     width: auto;
-    max-height: 42dvh;
+    max-height: min(52dvh, calc(100dvh - var(--tl-h) - var(--top-h, 200px) - 44px));
     bottom: calc(var(--tl-h) + 22px);
+  }
+  /* A sheet covers the bottom of the map: hide what would peek out from under it */
+  .app[data-sheet] .legend,
+  .app[data-sheet] .tools {
+    display: none;
   }
   .scrub {
     flex-wrap: wrap;

@@ -1,4 +1,5 @@
 import type { ModelId } from "@/lib/manifest";
+import { displayCountry } from "@/lib/placeNames";
 
 export interface PointBucket {
   /** End of the 3-hour bucket, ms since epoch. */
@@ -94,6 +95,17 @@ export interface Place {
   elevation: number | null;
 }
 
+/**
+ * "Region, Country" subtitle for a geocoding result. The country goes through displayCountry(), so
+ * results the geocoder labels Israel (or a Palestinian-territories variant) show "Palestine"/"فلسطين".
+ */
+export function placeDetail(r: Record<string, unknown>, lang: "ar" | "en"): string {
+  const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
+  const country = str(r.country) || str(r.country_code) ? displayCountry(str(r.country), lang, str(r.country_code)) : "";
+  const admin1 = str(r.admin1);
+  return [admin1 && admin1 !== country ? admin1 : null, country || null].filter(Boolean).join(lang === "ar" ? "، " : ", ");
+}
+
 /** Open-Meteo geocoding. Results are limited to the forecast domain (plus a margin). */
 export async function searchPlaces(
   query: string,
@@ -115,7 +127,7 @@ export async function searchPlaces(
     .slice(0, 6)
     .map((r) => ({
       name: String(r.name),
-      detail: [r.admin1, r.country].filter(Boolean).join(", "),
+      detail: placeDetail(r, lang),
       lat: r.latitude as number,
       lng: r.longitude as number,
       elevation: typeof r.elevation === "number" ? Math.round(r.elevation) : null,

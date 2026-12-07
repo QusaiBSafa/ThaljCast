@@ -1,7 +1,7 @@
 "use client";
 
 import type { AreaResult } from "@/data/area";
-import { fmtDayLong, fmtNum, fmtTime } from "@/lib/format";
+import { fmtDayLong, fmtDayShort, fmtNum, fmtTime } from "@/lib/format";
 import { t, type Lang } from "@/i18n/dict";
 import type { Layer } from "@/overlay/palette";
 import MiniChart from "./MiniChart";
@@ -53,7 +53,7 @@ export default function AreaSummary({ lang, index, result, layer, windowMode, en
               <dd>
                 {result.peak ? (
                   <bdi>
-                    {fmtNum(lang, result.peak.v)} {unit} · {fmtTime(lang, result.peak.ms)}
+                    {fmtNum(lang, result.peak.v)} {unit} · {fmtDayShort(lang, result.peak.ms).weekday} {fmtTime(lang, result.peak.ms)}
                   </bdi>
                 ) : (
                   t(lang, "popup.none")
@@ -65,7 +65,7 @@ export default function AreaSummary({ lang, index, result, layer, windowMode, en
               <dd><bdi>{fmtNum(lang, result.maxCell)} {unit}</bdi></dd>
             </div>
           </dl>
-          <MiniChart lang={lang} bars={result.series.map((s) => ({ ms: s.ms, v: s.v, dim: s.hour >= 168 }))} label={t(lang, "area.total")} />
+          <MiniChart lang={lang} bars={result.series.map((s) => ({ ms: s.ms, v: s.v, dim: s.hour > 168 }))} label={t(lang, "area.total")} />
         </>
       )}
       <button className="btn danger" onClick={onDelete}>

@@ -6,8 +6,16 @@ import { setWorkerUrl } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import type { Lang } from "@/i18n/dict";
 import type { Theme } from "@/overlay/palette";
-import type { FieldRenderer } from "@/overlay/render";
+import type { ContourCollection } from "@/overlay/contours";
+import { applyVectorOverlay, removeVectorOverlay } from "@/overlay/vectorLayer";
 import { buildStyle } from "./mapStyle";
+
+type Corners = [[number, number], [number, number], [number, number], [number, number]];
+
+/** What to draw: vector contour bands (default) or the raster fallback image. */
+export type OverlayInput =
+  | { kind: "vector"; data: ContourCollection | null; colors: string[] }
+  | { kind: "raster"; image: ImageData | null; coordinates: Corners };
 
 export interface FlyTarget {
   id: number;
@@ -19,9 +27,7 @@ export interface FlyTarget {
 interface Props {
   lang: Lang;
   theme: Theme;
-  renderer: FieldRenderer | null;
-  /** The pre-rendered overlay image for the current step. */
-  image: ImageData | null;
+  overlay: OverlayInput | null;
   domain: { lat: [number, number]; lon: [number, number] };
   marker: { lng: number; lat: number } | null;
   flyTo: FlyTarget | null;
@@ -38,6 +44,8 @@ export default function MapView(p: Props) {
   const box = useRef<HTMLDivElement>(null);
   const map = useRef<maplibregl.Map | null>(null);
   const markerRef = useRef<maplibregl.Marker | null>(null);
+  /** True between a style's "style.load" and the next setStyle(): sources and layers can be added. */
+  const styleReady = useRef(false);
   // Latest props for use inside long-lived map callbacks
   const latest = useRef(p);
   useEffect(() => {
@@ -46,11 +54,20 @@ export default function MapView(p: Props) {
 
   const applyOverlay = () => {
     const m = map.current;
-    const { renderer, image } = latest.current;
-    if (!m || !renderer || !m.isStyleLoaded()) return;
+    const { overlay } = latest.current;
+    // Not isStyleLoaded(): that stays false while basemap tiles load, which after a style swap would
+    // leave the map without an overlay until the next time step.
+    if (!m || !overlay || !styleReady.current) return;
+    if (overlay.kind === "vector") {
+      if (m.getLayer(LYR)) m.removeLayer(LYR);
+      if (m.getSource(SRC)) m.removeSource(SRC);
+      applyVectorOverlay(m, overlay.data, overlay.colors);
+      return;
+    }
+    removeVectorOverlay(m);
     let src = m.getSource(SRC) as maplibregl.ImageSource | undefined;
     if (!src) {
-      m.addSource(SRC, { type: "image", coordinates: renderer.coordinates });
+      m.addSource(SRC, { type: "image", coordinates: overlay.coordinates });
       src = m.getSource(SRC) as maplibregl.ImageSource;
     }
     if (!m.getLayer(LYR)) {
@@ -61,7 +78,7 @@ export default function MapView(p: Props) {
         firstSymbol,
       );
     }
-    if (image) src.updateImage({ image, coordinates: renderer.coordinates });
+    if (overlay.image) src.updateImage({ image: overlay.image, coordinates: overlay.coordinates });
   };
 
   // Create the map once
@@ -84,8 +101,12 @@ export default function MapView(p: Props) {
     m.touchZoomRotate.disableRotation();
     m.keyboard.disableRotation();
     m.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: "Open-Meteo · ECMWF · NOAA" }), "bottom-right");
-    m.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
-    m.on("style.load", applyOverlay);
+    // On the end side, away from the banners that stack on the start side (left in English, right in Arabic)
+    m.addControl(new maplibregl.NavigationControl({ showCompass: false }), latest.current.lang === "ar" ? "top-left" : "top-right");
+    m.on("style.load", () => {
+      styleReady.current = true;
+      applyOverlay();
+    });
     m.on("click", (e) => latest.current.onClickPoint(e.lngLat.lng, e.lngLat.lat));
     m.on("moveend", () => {
       const c = m.getCenter();
@@ -105,15 +126,18 @@ export default function MapView(p: Props) {
   useEffect(() => {
     let cancelled = false;
     buildStyle(p.theme, p.lang).then((style) => {
-      if (!cancelled && map.current) map.current.setStyle(style, { diff: false });
+      if (!cancelled && map.current) {
+        styleReady.current = false;
+        map.current.setStyle(style, { diff: false });
+      }
     });
     return () => {
       cancelled = true;
     };
   }, [p.theme, p.lang]);
 
-  // New overlay image or geometry
-  useEffect(applyOverlay, [p.image, p.renderer]);
+  // New overlay data
+  useEffect(applyOverlay, [p.overlay]);
 
   // Fly-to requests
   useEffect(() => {

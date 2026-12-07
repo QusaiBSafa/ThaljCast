@@ -1,5 +1,6 @@
 import type { TcfGrid } from "@/lib/tcf";
 import { gridBounds, invMercY, mercY } from "@/lib/grid";
+import { upsampleMonotone } from "./interp";
 import { hexToRgb } from "./palette";
 
 export interface RenderOptions {
@@ -13,10 +14,14 @@ export interface RenderOptions {
 }
 
 /**
+ * Raster fallback for the overlay (the default is vector contours, see vectorLayer.ts; this path is
+ * used with ?overlay=raster or if contouring fails).
  * Turns a gridded field into an RGBA image covering the grid's bounding box.
  * The image is laid out in Web Mercator space (rows are linear in mercator y), so MapLibre's
- * four-corner image source places it exactly. Bilinear interpolation of the field gives smooth
- * contour bands; the lowest class fades in over its last 20 percent for a soft edge.
+ * four-corner image source places it exactly. The field is first upsampled 4x with the monotone
+ * cubic from interp.ts (no overshoot), then sampled bilinearly per pixel, which removes the
+ * diamond-shaped artefacts plain bilinear left at the grid scale. The lowest class fades in over its
+ * last 20 percent for a soft edge.
  */
 export class FieldRenderer {
   readonly width: number;
@@ -30,15 +35,21 @@ export class FieldRenderer {
   private readonly ty: Float32Array;
   private readonly nx: number;
   private readonly ny: number;
+  private readonly srcNx: number;
+  private readonly srcNy: number;
+  private readonly refine: number;
 
-  constructor(grid: TcfGrid, width: number) {
+  constructor(grid: TcfGrid, width: number, refine = 4) {
     const b = gridBounds(grid);
     this.west = b.west;
     this.east = b.east;
     this.north = b.north;
     this.south = b.south;
-    this.nx = grid.nx;
-    this.ny = grid.ny;
+    this.refine = refine;
+    this.srcNx = grid.nx;
+    this.srcNy = grid.ny;
+    this.nx = (grid.nx - 1) * refine + 1;
+    this.ny = (grid.ny - 1) * refine + 1;
     const yN = mercY(b.north);
     const yS = mercY(b.south);
     const lonSpan = ((b.east - b.west) * Math.PI) / 180;
@@ -50,14 +61,14 @@ export class FieldRenderer {
     this.ty = new Float32Array(n);
     for (let y = 0; y < this.height; y++) {
       const lat = invMercY(yN + ((y + 0.5) / this.height) * (yS - yN));
-      const fy = Math.min(Math.max((lat - grid.lat0) / grid.dlat, 0), grid.ny - 1.0001);
+      const fy = Math.min(Math.max(((lat - grid.lat0) / grid.dlat) * refine, 0), this.ny - 1.0001);
       const y0 = Math.floor(fy);
       for (let x = 0; x < this.width; x++) {
         const lon = b.west + ((x + 0.5) / this.width) * (b.east - b.west);
-        const fx = Math.min(Math.max((lon - grid.lon0) / grid.dlon, 0), grid.nx - 1.0001);
+        const fx = Math.min(Math.max(((lon - grid.lon0) / grid.dlon) * refine, 0), this.nx - 1.0001);
         const x0 = Math.floor(fx);
         const i = y * this.width + x;
-        this.i00[i] = y0 * grid.nx + x0;
+        this.i00[i] = y0 * this.nx + x0;
         this.tx[i] = fx - x0;
         this.ty[i] = fy - y0;
       }
@@ -86,7 +97,8 @@ export class FieldRenderer {
     return top + (bot - top) * this.ty[i];
   }
 
-  render(field: Float32Array, opts: RenderOptions): ImageData {
+  render(raw: Float32Array, opts: RenderOptions): ImageData {
+    const field = upsampleMonotone(raw, this.srcNx, this.srcNy, this.refine);
     const { width: W, height: H } = this;
     const out = new ImageData(W, H);
     const px = out.data;

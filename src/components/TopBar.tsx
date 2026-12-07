@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { trackLanguageChange } from "@/lib/analytics";
 import { searchPlaces, type Place } from "@/data/point";
 import type { ModelId } from "@/lib/manifest";
 import { t, type Lang } from "@/i18n/dict";
@@ -113,7 +114,10 @@ export default function TopBar(p: Props) {
         <i aria-hidden="true" />
         <span>{p.fresh.text}</span>
       </button>
-      <a className="icon-btn text" href={p.langHref} lang={lang === "ar" ? "en" : "ar"} hrefLang={lang === "ar" ? "en" : "ar"}>
+      <a className="icon-btn text" href={`#about-forecast`} aria-label={t(lang, "faq.link.long")} title={t(lang, "faq.link.long")}>
+        {t(lang, "faq.link")}
+      </a>
+      <a className="icon-btn text" href={p.langHref} onClick={() => trackLanguageChange(lang, lang === "ar" ? "en" : "ar")} lang={lang === "ar" ? "en" : "ar"} hrefLang={lang === "ar" ? "en" : "ar"}>
         {t(lang, "language")}
       </a>
       <button className="icon-btn" onClick={p.onTheme} aria-label={t(lang, "theme")} title={t(lang, "theme")}>
