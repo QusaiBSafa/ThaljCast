@@ -70,16 +70,15 @@ export function hourlyVariables(model: ModelDef): string[] {
 }
 
 export function buildUrl(model: ModelDef, run: Date, window: FetchWindow, points: Point[]): string {
-  const at = (h: number) => apiRunParam(new Date(run.getTime() + h * 3_600_000));
   const params = new URLSearchParams({
     latitude: points.map((p) => p.lat).join(","),
     longitude: points.map((p) => p.lon).join(","),
     hourly: hourlyVariables(model).join(","),
     models: model.apiModel,
     run: apiRunParam(run),
-    // UNVERIFIED with `run`; the Single Runs docs say all Forecast API parameters apply.
-    start_hour: at(window.fromHour),
-    end_hour: at(window.toHour),
+    // The Single Runs API rejects start_hour/end_hour (HTTP 400, "must not be set"), so ask for every hour
+    // up to the end of the window; parseLocation aligns by timestamp and ignores hours outside the window.
+    forecast_hours: String(window.toHour),
     timezone: "GMT",
     cell_selection: "nearest",
     elevation: "nan",
@@ -89,7 +88,7 @@ export function buildUrl(model: ModelDef, run: Date, window: FetchWindow, points
 
 /** Call weight of one batch request; see callWeight for the formula. */
 export function batchWeight(model: ModelDef, window: FetchWindow, nPoints: number): number {
-  const days = (window.toHour - window.fromHour + 1) / 24;
+  const days = window.toHour / 24;
   return callWeight(nPoints, hourlyVariables(model).length, days);
 }
 

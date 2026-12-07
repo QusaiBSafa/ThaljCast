@@ -99,8 +99,9 @@ describe("buildUrl", () => {
     expect(url.searchParams.get("latitude")).toBe("37,36.75");
     expect(url.searchParams.get("longitude")).toBe("32.5,32.5");
     expect(url.searchParams.get("run")).toBe("2026-12-07T00:00");
-    expect(url.searchParams.get("start_hour")).toBe("2026-12-07T01:00");
-    expect(url.searchParams.get("end_hour")).toBe("2026-12-14T00:00");
+    expect(url.searchParams.get("forecast_hours")).toBe("168");
+    expect(url.searchParams.has("start_hour")).toBe(false);
+    expect(url.searchParams.has("end_hour")).toBe(false);
     expect(url.searchParams.get("hourly")).toBe("precipitation,snowfall,freezing_level_height");
   });
 
