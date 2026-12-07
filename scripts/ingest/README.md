@@ -40,3 +40,14 @@ Exit code is 0 when everything worked or there was nothing new, 1 on any failure
 
 - Request budget: 500 weighted calls per minute (documented limit 600). Weight formula is in `pacing.ts`. ECMWF requests also ask for 4 pressure levels (11 variables), so its weight is 1.1 per point; the freezing level is derived from them only where `freezing_level_height` is null.
 - Several API details could not be checked against the live API; they are marked UNVERIFIED in `openmeteo.ts`.
+
+## First-time setup (done for the Vercel side)
+
+- Blob store `thaljcast-forecast` (public, fra1) is connected to the Vercel project.
+- Vercel env `MANIFEST_URL` = `https://<store-id-lowercase>.public.blob.vercel-storage.com/manifest/latest.json`.
+  Until the first ingest publishes that file (HTTP 404), the site serves the demo data.
+- GitHub (Settings -> Secrets and variables -> Actions) still needs: secret `BLOB_READ_WRITE_TOKEN`
+  (copy it from Vercel -> Storage -> thaljcast-forecast, or Project Settings -> Environment Variables)
+  and variable `MANIFEST_URL` (same value as in Vercel). `SITE_URL` and `REVALIDATE_SECRET` are optional:
+  without them the site picks up new data within 10 minutes through its cache lifetime.
+- Run the "ingest" workflow once with "Run workflow" and check the log.

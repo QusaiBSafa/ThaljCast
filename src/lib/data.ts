@@ -7,7 +7,8 @@ import { isManifest, type Manifest } from "./manifest";
  * on demand through /api/revalidate; the time-based lifetime is only a safety net.
  *
  * Without MANIFEST_URL (no real data published yet) the built-in synthetic demo is served.
- * If MANIFEST_URL is set but unreachable this throws, so a failure is never cached.
+ * If MANIFEST_URL is set but nothing is published there yet (HTTP 404, before the first ingest run)
+ * the demo is served too. Any other failure throws, so it is never cached.
  */
 export async function getManifest(): Promise<Manifest> {
   "use cache";
@@ -18,6 +19,7 @@ export async function getManifest(): Promise<Manifest> {
   if (!url) return demo as unknown as Manifest;
 
   const res = await fetch(url);
+  if (res.status === 404) return demo as unknown as Manifest;
   if (!res.ok) throw new Error(`manifest request failed: HTTP ${res.status}`);
   const json: unknown = await res.json();
   if (!isManifest(json)) throw new Error("manifest has an unexpected shape");
