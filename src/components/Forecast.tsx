@@ -11,7 +11,7 @@ import { isManifest, type Manifest, type ModelId } from "@/lib/manifest";
 import { trackAreaDrawn, trackLayerSwitch, trackModeSwitch, trackModelSwitch, trackPointOpened } from "@/lib/analytics";
 import { ringAreaKm2 } from "@/lib/grid";
 import { loadShapes, MAX_SHAPES, saveShapes, type Shape, type ShapeKind } from "@/lib/shapes";
-import { t, type Lang } from "@/i18n/dict";
+import { localeTag, t, type Lang } from "@/i18n/dict";
 import { colors, thresholds, type Layer, type Mode, type Theme } from "@/overlay/palette";
 import { FieldRenderer } from "@/overlay/render";
 import { overlayData } from "@/overlay/vectorLayer";
@@ -21,7 +21,7 @@ import DrawLayer from "./DrawLayer";
 import Legend from "./Legend";
 import PointPopup from "./PointPopup";
 import Timeline, { type DayInfo } from "./Timeline";
-import TopBar, { type Freshness } from "./TopBar";
+import TopBar, { type FreshItem, type Freshness } from "./TopBar";
 import type { FlyTarget, OverlayInput } from "./MapView";
 
 const MapView = dynamic(() => import("./MapView"), { ssr: false });
@@ -392,16 +392,28 @@ function ForecastApp({ lang, initialManifest }: Props) {
   // ---- Derived UI state ----
   const demo = !!manifest?.demo;
   const fresh: Freshness = useMemo(() => {
-    const info = store?.info;
-    if (demo || !info) return { kind: "demo", text: t(lang, "fresh.demo") };
-    const age = nowMs - Date.parse(info.availableAt);
-    const run = `${String(new Date(store.runMs).getUTCHours()).padStart(2, "0")}Z`;
-    const kind = age > 18 * 3600e3 ? "red" : age > 9 * 3600e3 ? "amber" : "ok";
-    return {
-      kind,
-      text: kind === "red" ? t(lang, "fresh.late") : t(lang, "fresh.run", { model: t(lang, activeModel === "ecmwf" ? "model.ecmwf" : "model.gfs"), run, ago: fmtAgo(lang, age) }),
-    };
-  }, [demo, store, nowMs, lang, activeModel]);
+    if (demo || !manifest) return { kind: "demo", text: t(lang, "fresh.demo") };
+    const fmt = new Intl.DateTimeFormat(localeTag(lang), { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+    const items: FreshItem[] = [];
+    for (const id of ["ecmwf", "gfs"] as ModelId[]) {
+      const m = manifest.models[id];
+      if (!m) continue;
+      const availMs = Date.parse(m.availableAt);
+      const age = nowMs - availMs;
+      const run = `${m.run.slice(11, 13)}Z`;
+      const kind = age > 18 * 3600e3 ? "red" : age > 9 * 3600e3 ? "amber" : "ok";
+      const name = t(lang, id === "ecmwf" ? "model.ecmwf" : "model.gfs");
+      items.push({
+        model: id,
+        kind,
+        text: t(lang, "fresh.item", { model: name, run, ago: fmtAgo(lang, age) }),
+        title: t(lang, "fresh.title", { model: name, run, when: fmt.format(availMs) }),
+      });
+    }
+    if (!items.length) return { kind: "demo", text: t(lang, "fresh.demo") };
+    const kind = items.some((i) => i.kind === "red") ? "red" : items.some((i) => i.kind === "amber") ? "amber" : "ok";
+    return { kind, text: items[0].text, items };
+  }, [demo, manifest, nowMs, lang]);
 
   const th0 = thresholds(layer, "step")[0];
   const noneHere = ready && mode === "step" && !!field && !playing && (() => { let m = 0; for (const v of field) if (v > m) m = v; return m < th0; })();

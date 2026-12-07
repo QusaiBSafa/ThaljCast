@@ -7,9 +7,20 @@ import type { ModelId } from "@/lib/manifest";
 import { t, type Lang } from "@/i18n/dict";
 import type { Layer, Theme } from "@/overlay/palette";
 
+export interface FreshItem {
+  model: ModelId;
+  kind: "ok" | "amber" | "red";
+  text: string;
+  /** Full local date and time of the last update, for the tooltip. */
+  title: string;
+}
+
 export interface Freshness {
   kind: "demo" | "ok" | "amber" | "red";
+  /** Single-line text, used for demo data. */
   text: string;
+  /** Last update of every model, shown stacked in the pill. */
+  items?: FreshItem[];
 }
 
 interface Props {
@@ -110,10 +121,21 @@ export default function TopBar(p: Props) {
           </button>
         ))}
       </div>
-      <button className={`pill fresh ${p.fresh.kind}`} onClick={p.onAbout} title={t(lang, "about.info")}>
-        <i aria-hidden="true" />
-        <span>{p.fresh.text}</span>
-      </button>
+      {p.fresh.items?.length ? (
+        <button className="pill fresh multi" onClick={p.onAbout} title={t(lang, "about.info")} aria-label={p.fresh.items.map((i) => i.title).join("; ")}>
+          {p.fresh.items.map((i) => (
+            <span key={i.model} className={`fresh-row ${i.kind}`} title={i.title}>
+              <i aria-hidden="true" />
+              {i.text}
+            </span>
+          ))}
+        </button>
+      ) : (
+        <button className={`pill fresh ${p.fresh.kind}`} onClick={p.onAbout} title={t(lang, "about.info")}>
+          <i aria-hidden="true" />
+          <span>{p.fresh.text}</span>
+        </button>
+      )}
       <a className="icon-btn text" href={`#about-forecast`} aria-label={t(lang, "faq.link.long")} title={t(lang, "faq.link.long")}>
         {t(lang, "faq.link")}
       </a>

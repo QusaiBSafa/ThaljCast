@@ -229,6 +229,32 @@ button {
   font-size: 0.85rem;
   white-space: nowrap;
 }
+.pill.multi {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  padding: 3px 12px;
+  font-size: 0.75rem;
+  line-height: 1.25;
+  border-radius: 14px;
+}
+.fresh-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.fresh-row i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #34c759;
+}
+.fresh-row.amber i {
+  background: #ffb020;
+}
+.fresh-row.red i {
+  background: #ff5a5f;
+}
 .pill i {
   width: 9px;
   height: 9px;
@@ -701,6 +727,9 @@ button {
   }
   .seg button {
     padding: 6px 10px;
+  }
+  .pill.multi span {
+    max-width: none;
   }
   .pill span {
     max-width: 120px;
