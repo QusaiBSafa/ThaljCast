@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { notFound } from "next/navigation";
 import Analytics from "@/components/Analytics";
+import { Analytics as VercelAnalytics } from "@vercel/analytics/next";
 import { isLang, LOCALES } from "@/i18n/dict";
 import { pageMetadata, SEO_COPY, SITE_URL } from "@/lib/site";
 import "../globals.css";
@@ -51,6 +52,7 @@ export default async function RootLayout({ children, params }: LayoutProps<"/[la
       <body>
         {children}
         <Analytics />
+        <VercelAnalytics />
       </body>
     </html>
   );

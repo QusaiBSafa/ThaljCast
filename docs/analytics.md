@@ -77,3 +77,11 @@ In GA → Admin → **Events**, mark `area_drawn` and `point_opened` as **key ev
 - Custom events use `track()` from `@vercel/analytics`. Check the custom-event limits on your plan.
 - **Trade-off:** it has page views, referrers, countries and devices, but no Search Console link, no funnels and less event detail. A reasonable setup is Vercel Web Analytics always on, with GA4 only after consent.
 - For Core Web Vitals, also consider **Vercel Speed Insights** (`@vercel/speed-insights`).
+
+## Vercel Web Analytics (cookieless, built in)
+
+`@vercel/analytics` is installed and `<VercelAnalytics />` is rendered in `src/app/[lang]/layout.tsx`.
+It sets no cookies, so it needs no consent banner. Enable it once per project:
+Vercel dashboard -> project `thaljcast` -> Analytics tab -> Enable. Data appears after the next
+deployment receives visits. Custom events (`track()`) need a Pro plan; page views, countries,
+devices, referrers and top pages work on Hobby.
