@@ -1,6 +1,6 @@
 import type { Manifest, ManifestChunk } from "../../src/lib/manifest";
 import { buildChunk, CHUNKS, type BuiltChunk, type ChunkDef } from "./build";
-import type { Args, Env } from "./cli";
+import { assertGribIsolation, type Args, type Env } from "./cli";
 import { mergeManifest, type PublishedSource } from "./manifestBuild";
 import { getModel, type ModelDef, type PointHourly } from "./openmeteo";
 import { decideRun, formatRun, latestAllowedRun, parseRun, runKey, urlForRun, type RunMeta } from "./runs";
@@ -12,8 +12,8 @@ import type { Store } from "./store";
  */
 export interface PointSource {
   kind: PublishedSource;
-  /** The newest run this source can offer for the model, and when it became available. */
-  runMeta(model: ModelDef): Promise<RunMeta>;
+  /** The newest run this source can offer for the model, and when it became available; null if it has none. */
+  runMeta(model: ModelDef): Promise<RunMeta | null>;
   /** Hourly series for every grid point of the chunk, in TCF cell order (north to south, west to east). */
   chunkPoints(model: ModelDef, run: Date, def: ChunkDef, args: Args): Promise<PointHourly[]>;
   /** Display name of the model for this source, written to the manifest. */
@@ -40,7 +40,12 @@ function chunkEntry(built: BuiltChunk, url: string): ManifestChunk {
 
 /** Everything for one model. Nothing is uploaded until every chunk is fetched, built and validated. */
 async function ingestModel(model: ModelDef, args: Args, deps: Deps, current: Manifest | null): Promise<ModelResult | null> {
-  const meta = latestAllowedRun(await deps.source.runMeta(model));
+  const offered = await deps.source.runMeta(model);
+  if (!offered) {
+    console.log(`${model.id}: nothing to do, the ${deps.source.kind} source has no run`);
+    return null;
+  }
+  const meta = latestAllowedRun(offered);
   try {
     return await ingestRun(model, args, deps, current, meta);
   } catch (err) {
@@ -133,6 +138,7 @@ async function prune(store: Store, urls: string[]): Promise<void> {
 
 /** Returns the process exit code: 0 when everything succeeded or there was nothing new, 1 on any failure. */
 export async function runIngest(args: Args, env: Env, deps: Deps): Promise<number> {
+  assertGribIsolation(args, env);
   let manifest = await deps.store.readManifest();
   const staleUrls: string[] = [];
   let published = false;

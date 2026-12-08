@@ -98,12 +98,12 @@ describe("parseBatch", () => {
 
 describe("parseArgs", () => {
   it("has defaults", () => {
-    expect(parseArgs([])).toEqual({ dryRun: false, out: ".ingest-out", models: ["ecmwf", "gfs"], force: false });
+    expect(parseArgs([])).toEqual({ source: "openmeteo", dryRun: false, out: ".ingest-out", models: ["ecmwf", "gfs"], force: false });
   });
 
   it("parses every flag", () => {
     const a = parseArgs(["--dry-run", "--out", "o", "--model", "gfs", "--force", "--fixture", "f", "--max-points", "5"]);
-    expect(a).toEqual({ dryRun: true, out: "o", models: ["gfs"], force: true, fixture: "f", maxPoints: 5 });
+    expect(a).toEqual({ source: "openmeteo", dryRun: true, out: "o", models: ["gfs"], force: true, fixture: "f", maxPoints: 5 });
   });
 
   it("rejects unknown flags, bad models and fixtures without --dry-run", () => {

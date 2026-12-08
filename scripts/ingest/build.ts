@@ -31,7 +31,7 @@ const MIN_FINITE_FRACTION = 0.95;
 const ABSENT_FRACTION = 0.05;
 const MAX_PRECIP_PER_STEP_MM = 500;
 /** Open-Meteo's snowfall to water equivalent: 0.7 cm of snow per mm of water. */
-const SNOW_CM_PER_MM = 0.7;
+export const SNOW_CM_PER_MM = 0.7;
 
 export interface BuiltChunk {
   def: ChunkDef;

@@ -19,6 +19,7 @@ npm test                                       # unit tests, no network needed
 | `BLOB_READ_WRITE_TOKEN` (secret) | Blob uploads and deletes (read by `@vercel/blob`) |
 | `MANIFEST_URL` | Public URL of `manifest/latest.json`; 404 means nothing published yet |
 | `SITE_URL`, `REVALIDATE_SECRET` (secret) | `POST $SITE_URL/api/revalidate` after publishing; failure is only a warning |
+| `BLOB_PREFIX` | Folder inside the Blob store for run files and the manifest, e.g. `preview/grib/`. Empty (default) = today's production paths. **Required for a real `--source grib` run.** With a prefix, `MANIFEST_URL` must end in `/<prefix>manifest/latest.json` and only files below `<prefix>runs/` can be deleted |
 | `OPENMETEO_MODEL_ECMWF`, `OPENMETEO_MODEL_GFS` | Optional override of the Open-Meteo `models` id (defaults `ecmwf_ifs025`, `gfs013`; `gfs025` has no precipitation or snowfall) |
 
 Dry runs need none of these.
@@ -32,9 +33,39 @@ Dry runs need none of these.
 | `--model ecmwf\|gfs` | One model only (default both) |
 | `--force` | Ignore the "newer than published" and "available for 10 minutes" checks (runs with init hour other than 00 or 12 are still skipped) |
 | `--fixture <dir>` | Read recorded API JSON instead of the network: `<model>-meta.json` and `<model>-<chunk>-<batch>.json` (e.g. `gfs-d01-07-0.json`). Needs `--dry-run` |
+| `--source openmeteo\|grib` | Where the numbers come from (default `openmeteo`, production). `grib` reads files written by `scripts/grib/fetch.py` and needs `--grib-dir` |
+| `--grib-dir <dir>` | Directory with `<model>/<YYYYMMDDHH>/meta.json` + `fields.f32` (see below) |
 | `--max-points <n>` | Fetch only the first n grid points per chunk (smoke test, partial files). Needs `--dry-run` |
 
 Exit code is 0 when everything worked or there was nothing new, 1 on any failure. A failure never touches Blob.
+
+## Direct GRIB source (preview branch, Stage 1)
+
+`--source grib` replaces the Open-Meteo API with NOAA GFS 0.25° and ECMWF IFS 0.25° open data. Plan and evidence: `docs/direct-pipeline-plan.md`. Two steps:
+
+```
+pip install -r scripts/grib/requirements.txt          # Python 3.12; eccodes, numpy, requests, ecmwf-opendata
+python scripts/grib/fetch.py --probe --out /tmp/grib   # look at the real files first; writes no run files
+python scripts/grib/fetch.py --out /tmp/grib           # newest complete run of both models
+BLOB_PREFIX=preview/grib/ MANIFEST_URL=<preview store>/preview/grib/manifest/latest.json \
+  npm run ingest -- --source grib --grib-dir /tmp/grib
+```
+
+Offline check with synthetic data (no network, no Blob):
+
+```
+npx tsx scripts/ingest/gribFixture.ts /tmp/grib-fixture            # writes meta.json + fields.f32 for both models
+npm run ingest -- --dry-run --source grib --grib-dir /tmp/grib-fixture --out /tmp/out
+python -m pytest scripts/grib                                       # fetcher tests, no network
+```
+
+What the TS side does with the files (`gribSource.ts`): de-accumulates `precip_acc` and `snow_acc` between native hours and spreads each interval evenly over its hours (so the existing 3 h / 6 h bucket sums stay exact; ECMWF's 6 h amounts at 144-168 h are split 50/50), converts snow from mm water equivalent to cm (x0.7), and derives `frzlvl` with `freezingLevel()` from the 1000/925/850/700 hPa fields (ECMWF 147/153/159/165 h interpolated linearly). It refuses incomplete runs, wrong units and any grid other than the 0.25° TCF grid. Manifest entries get `source: "grib"` and labels "ECMWF IFS 0.25°" / "GFS 0.25°"; the manifest's `attribution` is the union over the models' sources (`["ecmwf","noaa"]` when both are GRIB, the old `["open-meteo","ecmwf","noaa"]` otherwise). A model with no run in `--grib-dir` (for example `--skip-if-not-newer` in fetch.py) is "nothing to do", exit 0.
+
+Isolation guards (`docs/direct-pipeline-plan.md` 7.3): a real (non-dry) `--source grib` run is refused without a non-empty `BLOB_PREFIX`; `MANIFEST_URL` must match the prefix; deletes outside `<prefix>runs/` (or on another host) throw before anything is deleted. A dry run needs no prefix because it only writes under `--out`.
+
+## Comparing two runs
+
+`npm run compare -- --a <production manifest or dir> --b <preview manifest or dir> --model ecmwf` prints markdown tables of the differences at fixed places (Hebron, Jerusalem, Amman, Beirut, Damascus, Mount Hermon and more) and over the whole grid; exit 1 if the headers differ. See `compare.ts`.
 
 ## Notes
 
