@@ -1,14 +1,27 @@
 import type { Manifest, ManifestChunk } from "../../src/lib/manifest";
-import { buildChunk, CHUNKS, chunkGrid, fetchWindow, type BuiltChunk, type ChunkDef } from "./build";
+import { buildChunk, CHUNKS, type BuiltChunk, type ChunkDef } from "./build";
 import type { Args, Env } from "./cli";
-import { gridPoints, splitBatches } from "./grid";
-import { mergeManifest } from "./manifestBuild";
-import { describeResponse, getModel, MAX_BATCH_POINTS, parseBatch, type DataSource, type ModelDef, type PointHourly } from "./openmeteo";
+import { mergeManifest, type PublishedSource } from "./manifestBuild";
+import { getModel, type ModelDef, type PointHourly } from "./openmeteo";
 import { decideRun, formatRun, latestAllowedRun, parseRun, runKey, urlForRun, type RunMeta } from "./runs";
 import type { Store } from "./store";
 
+/**
+ * Where hourly point series come from. The pipeline turns them into TCF chunks (aggregation, validation,
+ * packing) and does not care whether they were fetched from the Open-Meteo API or decoded from GRIB files.
+ */
+export interface PointSource {
+  kind: PublishedSource;
+  /** The newest run this source can offer for the model, and when it became available. */
+  runMeta(model: ModelDef): Promise<RunMeta>;
+  /** Hourly series for every grid point of the chunk, in TCF cell order (north to south, west to east). */
+  chunkPoints(model: ModelDef, run: Date, def: ChunkDef, args: Args): Promise<PointHourly[]>;
+  /** Display name of the model for this source, written to the manifest. */
+  label(model: ModelDef): string;
+}
+
 export interface Deps {
-  source: DataSource;
+  source: PointSource;
   store: Store;
   now: () => Date;
   fetch: typeof fetch;
@@ -18,25 +31,6 @@ interface ModelResult {
   manifest: Manifest;
   /** Files of runs that fell out of the keep window. */
   staleUrls: string[];
-}
-
-async function fetchChunkPoints(
-  model: ModelDef,
-  run: Date,
-  def: ChunkDef,
-  args: Args,
-  source: DataSource,
-): Promise<PointHourly[]> {
-  const points = gridPoints(chunkGrid(def)).slice(0, args.maxPoints);
-  const batches = splitBatches(points, MAX_BATCH_POINTS);
-  const out: PointHourly[] = [];
-  for (const [i, batch] of batches.entries()) {
-    console.log(`${model.id} ${def.name}: batch ${i + 1}/${batches.length} (${batch.length} points)`);
-    const json = await source.batch(model, run, def.name, i, fetchWindow(def), batch);
-    if (i === 0) console.log(`${model.id} ${def.name}: first location: ${describeResponse(json)}`);
-    out.push(...parseBatch(json, run, model, batch.length));
-  }
-  return out;
 }
 
 function chunkEntry(built: BuiltChunk, url: string): ManifestChunk {
@@ -50,9 +44,10 @@ async function ingestModel(model: ModelDef, args: Args, deps: Deps, current: Man
   try {
     return await ingestRun(model, args, deps, current, meta);
   } catch (err) {
-    // The newest run can be listed as available before its data is in the Single Runs archive: it then
-    // comes back empty. Fall back once to the 00/12 run before it.
-    if (!(err as Error).message.includes("cells are finite")) throw err;
+    // Open-Meteo only: the newest run can be listed as available before its data is in the Single Runs
+    // archive, and then comes back empty. Fall back once to the 00/12 run before it. A GRIB run is only
+    // reported once its last file exists, so an incomplete run there is a real failure, not a timing artefact.
+    if (deps.source.kind !== "open-meteo" || !(err as Error).message.includes("cells are finite")) throw err;
     const earlier = { init: new Date(meta.init.getTime() - 12 * 3_600_000), availableAt: new Date(meta.availableAt.getTime() - 12 * 3_600_000) };
     console.warn(`${model.id}: run ${formatRun(meta.init)} has no data yet (${(err as Error).message}); trying ${formatRun(earlier.init)}`);
     return await ingestRun(model, args, deps, current, earlier);
@@ -75,7 +70,7 @@ async function ingestRun(model: ModelDef, args: Args, deps: Deps, current: Manif
   console.log(`${model.id}: ingesting run ${formatRun(run)}`);
   const built: BuiltChunk[] = [];
   for (const def of CHUNKS) {
-    const points = await fetchChunkPoints(model, run, def, args, deps.source);
+    const points = await deps.source.chunkPoints(model, run, def, args);
     built.push(buildChunk(def, run, points));
   }
   for (const b of built) b.warnings.forEach((w) => console.warn(`${model.id}: ${w}`));
@@ -89,7 +84,8 @@ async function ingestRun(model: ModelDef, args: Args, deps: Deps, current: Manif
     current,
     {
       model: model.id,
-      label: model.label,
+      label: deps.source.label(model),
+      source: deps.source.kind,
       run,
       availableAt: meta.availableAt,
       chunks,

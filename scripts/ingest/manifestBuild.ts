@@ -4,11 +4,29 @@ import { formatRun, parseRun } from "./runs";
 
 /** The newest run plus this many older ones stay in Blob; anything older is pruned. */
 export const KEEP_PREVIOUS_RUNS = 3;
-export const ATTRIBUTION = ["open-meteo", "ecmwf", "noaa"];
+/** Where a published run's numbers came from; written to the manifest as `source`. */
+export type PublishedSource = "open-meteo" | "grib";
+
+/** Attribution keys each source requires (the UI renders its text from these). */
+const SOURCE_ATTRIBUTION: Record<PublishedSource, string[]> = {
+  "open-meteo": ["open-meteo", "ecmwf", "noaa"],
+  grib: ["ecmwf", "noaa"],
+};
+const ATTRIBUTION_ORDER = ["open-meteo", "ecmwf", "noaa"];
+
+/** Union of the attribution of every model's source, in a fixed order. Open-Meteo only gives today's list. */
+export function attributionFor(models: Manifest["models"]): string[] {
+  const keys = new Set<string>();
+  for (const m of Object.values(models)) {
+    for (const k of SOURCE_ATTRIBUTION[m.source as PublishedSource] ?? []) keys.add(k);
+  }
+  return ATTRIBUTION_ORDER.filter((k) => keys.has(k));
+}
 
 export interface PublishedRun {
   model: ModelId;
   label: string;
+  source: PublishedSource;
   run: Date;
   availableAt: Date;
   chunks: ManifestChunk[];
@@ -42,7 +60,7 @@ export function mergeManifest(existing: Manifest | null, published: PublishedRun
 
   const entry: ManifestModel = {
     label: published.label,
-    source: "open-meteo",
+    source: published.source,
     run: thisRun,
     availableAt: formatRun(published.availableAt),
     chunks: published.chunks,
@@ -57,7 +75,7 @@ export function mergeManifest(existing: Manifest | null, published: PublishedRun
       generatedAt: now.toISOString().replace(/\.\d{3}Z$/, "Z"),
       domain: { lat: [...DOMAIN.lat], lon: [...DOMAIN.lon] },
       models,
-      attribution: ATTRIBUTION,
+      attribution: attributionFor(models),
     },
     droppedRuns: older.slice(KEEP_PREVIOUS_RUNS),
   };

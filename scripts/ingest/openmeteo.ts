@@ -1,12 +1,14 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { Env } from "./cli";
+import type { Args, Env } from "./cli";
 import type { ModelId } from "../../src/lib/manifest";
+import { chunkGrid, fetchWindow, type ChunkDef } from "./build";
 import { getJson, type HttpDeps } from "./http";
 import { freezingLevel, PRESSURE_LEVELS_HPA } from "./freezing";
 import { callWeight, type Pacer } from "./pacing";
 import { apiRunParam, estimateRunMeta, type RunMeta } from "./runs";
-import type { Point } from "./grid";
+import { gridPoints, splitBatches, type Point } from "./grid";
+import type { PointSource } from "./pipeline";
 
 const SINGLE_RUNS_URL = "https://single-runs-api.open-meteo.com/v1/forecast";
 const META_BASE_URL = "https://api.open-meteo.com/data";
@@ -204,5 +206,26 @@ export function fixtureSource(dir: string): DataSource {
   return {
     runMeta: async (model) => parseMeta(await read(`${model.id}-meta.json`)),
     batch: (model, _run, chunkName, index) => read(`${model.id}-${chunkName}-${index}.json`),
+  };
+}
+
+/** Adapts a raw-JSON DataSource (network or recorded fixtures) to the pipeline's PointSource. */
+export function openMeteoPointSource(ds: DataSource): PointSource {
+  return {
+    kind: "open-meteo",
+    runMeta: (model) => ds.runMeta(model),
+    label: (model) => model.label,
+    async chunkPoints(model: ModelDef, run: Date, def: ChunkDef, args: Args): Promise<PointHourly[]> {
+      const points = gridPoints(chunkGrid(def)).slice(0, args.maxPoints);
+      const batches = splitBatches(points, MAX_BATCH_POINTS);
+      const out: PointHourly[] = [];
+      for (const [i, batch] of batches.entries()) {
+        console.log(`${model.id} ${def.name}: batch ${i + 1}/${batches.length} (${batch.length} points)`);
+        const json = await ds.batch(model, run, def.name, i, fetchWindow(def), batch);
+        if (i === 0) console.log(`${model.id} ${def.name}: first location: ${describeResponse(json)}`);
+        out.push(...parseBatch(json, run, model, batch.length));
+      }
+      return out;
+    },
   };
 }

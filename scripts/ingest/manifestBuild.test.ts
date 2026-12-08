@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Manifest, ManifestChunk, ManifestModel } from "../../src/lib/manifest";
-import { mergeManifest, type PublishedRun } from "./manifestBuild";
+import { attributionFor, mergeManifest, type PublishedRun, type PublishedSource } from "./manifestBuild";
 
 const now = new Date("2026-12-07T09:00:00.123Z");
 
@@ -12,10 +12,11 @@ function chunks(model: string, key: string): ManifestChunk[] {
   ];
 }
 
-function run(model: "ecmwf" | "gfs", iso: string, key: string): PublishedRun {
+function run(model: "ecmwf" | "gfs", iso: string, key: string, source: PublishedSource = "open-meteo"): PublishedRun {
   return {
     model,
     label: model,
+    source,
     run: new Date(iso),
     availableAt: new Date(new Date(iso).getTime() + 8 * 3_600_000),
     chunks: chunks(model, key),
@@ -109,5 +110,30 @@ describe("mergeManifest", () => {
     const { manifest } = mergeManifest(existing, run("ecmwf", "2026-12-07T00:00:00Z", "2026120700"), now);
     expect(manifest.demo).toBeUndefined();
     expect(Object.keys(manifest.models)).toEqual(["ecmwf"]);
+  });
+});
+
+describe("source and attribution", () => {
+  it("records the source and keeps today's attribution for Open-Meteo runs", () => {
+    const { manifest } = mergeManifest(null, run("ecmwf", "2026-12-07T00:00:00Z", "2026120700"), now);
+    expect(manifest.models.ecmwf?.source).toBe("open-meteo");
+    expect(manifest.attribution).toEqual(["open-meteo", "ecmwf", "noaa"]);
+  });
+
+  it("lists only ECMWF and NOAA when every model comes from GRIB", () => {
+    const first = mergeManifest(null, run("ecmwf", "2026-12-07T00:00:00Z", "2026120700", "grib"), now).manifest;
+    const { manifest } = mergeManifest(first, run("gfs", "2026-12-07T00:00:00Z", "2026120700", "grib"), now);
+    expect(manifest.models.gfs?.source).toBe("grib");
+    expect(manifest.attribution).toEqual(["ecmwf", "noaa"]);
+  });
+
+  it("is the union when sources are mixed", () => {
+    const first = mergeManifest(null, run("ecmwf", "2026-12-07T00:00:00Z", "2026120700", "grib"), now).manifest;
+    const { manifest } = mergeManifest(first, run("gfs", "2026-12-07T00:00:00Z", "2026120700", "open-meteo"), now);
+    expect(manifest.attribution).toEqual(["open-meteo", "ecmwf", "noaa"]);
+  });
+
+  it("attributionFor ignores unknown sources", () => {
+    expect(attributionFor({ gfs: { label: "x", source: "mystery", run: "r", availableAt: "a", chunks: [] } })).toEqual([]);
   });
 });

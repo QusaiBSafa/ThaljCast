@@ -8,7 +8,7 @@ import { parseTcf } from "../../src/lib/tcf";
 import { CHUNKS, chunkGrid, fetchWindow } from "./build";
 import { parseArgs } from "./cli";
 import { gridPoints, splitBatches } from "./grid";
-import { fixtureSource, getModel, MAX_BATCH_POINTS, parseBatch, type DataSource } from "./openmeteo";
+import { fixtureSource, getModel, MAX_BATCH_POINTS, openMeteoPointSource, parseBatch, type DataSource } from "./openmeteo";
 import { runIngest, type Deps } from "./pipeline";
 import { dirStore, type Store } from "./store";
 
@@ -120,7 +120,7 @@ describe("runIngest with fixtures (dry-run)", () => {
     const out = await mkdtemp(join(tmpdir(), "ingest-out-"));
     await writeFixtures(fixtures, "gfs");
     const args = parseArgs(["--dry-run", "--fixture", fixtures, "--out", out, "--model", "gfs"]);
-    const deps: Deps = { source: fixtureSource(fixtures), store: dirStore(out), now: () => NOW, fetch };
+    const deps: Deps = { source: openMeteoPointSource(fixtureSource(fixtures)), store: dirStore(out), now: () => NOW, fetch };
 
     expect(await runIngest(args, {}, deps)).toBe(0);
 
@@ -154,7 +154,7 @@ describe("runIngest with fixtures (dry-run)", () => {
     const out = await mkdtemp(join(tmpdir(), "ingest-out-"));
     await writeFixtures(fixtures, "gfs", 12);
     await writeFixtures(fixtures, "ecmwf", 12);
-    const deps: Deps = { source: fixtureSource(fixtures), store: dirStore(out), now: () => NOW, fetch };
+    const deps: Deps = { source: openMeteoPointSource(fixtureSource(fixtures)), store: dirStore(out), now: () => NOW, fetch };
 
     await runIngest(parseArgs(["--dry-run", "--fixture", fixtures, "--out", out, "--max-points", "12", "--model", "gfs"]), {}, deps);
     await runIngest(parseArgs(["--dry-run", "--fixture", fixtures, "--out", out, "--max-points", "12", "--model", "ecmwf"]), {}, deps);
@@ -183,7 +183,7 @@ describe("runIngest failure handling", () => {
       deleteUrls: vi.fn(async () => {}),
     };
     const args = parseArgs(["--dry-run", "--max-points", "12", "--model", "gfs"]);
-    const code = await runIngest(args, {}, { source: failing, store, now: () => NOW, fetch });
+    const code = await runIngest(args, {}, { source: openMeteoPointSource(failing), store, now: () => NOW, fetch });
     expect(code).toBe(1);
     expect(store.putRunFile).not.toHaveBeenCalled();
     expect(store.putManifest).not.toHaveBeenCalled();
@@ -223,7 +223,7 @@ describe("runIngest failure handling", () => {
     // Revalidation is skipped in dry-run; clear the flag while keeping the fixture source and the fake store.
     const live = { ...args, dryRun: false };
     const code = await runIngest(live, { SITE_URL: "https://site.example", REVALIDATE_SECRET: "s3cret" }, {
-      source: fixtureSource(fixtures),
+      source: openMeteoPointSource(fixtureSource(fixtures)),
       store,
       now: () => NOW,
       fetch: failingFetch,
