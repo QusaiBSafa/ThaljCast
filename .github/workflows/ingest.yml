@@ -22,6 +22,9 @@ concurrency:
 
 jobs:
   ingest:
+    # Production only. "Run workflow" lets anyone pick a branch; without this guard a feature branch would run
+    # its own code with the prod environment's Blob token and production MANIFEST_URL.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     # Secrets and variables are stored as "prod" environment secrets and variables, which
