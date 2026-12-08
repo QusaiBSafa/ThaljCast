@@ -7,6 +7,7 @@ import { summarizeArea } from "@/data/area";
 import type { Place } from "@/data/point";
 import { buildStores } from "@/data/store";
 import { dayKey, fmtAgo, fmtDayLong } from "@/lib/format";
+import { attributionInfo, mapAttribution } from "@/lib/attribution";
 import { isManifest, type Manifest, type ModelId } from "@/lib/manifest";
 import { trackAreaDrawn, trackLayerSwitch, trackModeSwitch, trackModelSwitch, trackPointOpened } from "@/lib/analytics";
 import { ringAreaKm2 } from "@/lib/grid";
@@ -391,6 +392,7 @@ function ForecastApp({ lang, initialManifest }: Props) {
 
   // ---- Derived UI state ----
   const demo = !!manifest?.demo;
+  const attribution = useMemo(() => attributionInfo(manifest), [manifest]);
   const fresh: Freshness = useMemo(() => {
     if (demo || !manifest) return { kind: "demo", text: t(lang, "fresh.demo") };
     const fmt = new Intl.DateTimeFormat(localeTag(lang), { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
@@ -436,6 +438,7 @@ function ForecastApp({ lang, initialManifest }: Props) {
         theme={theme}
         overlay={overlay}
         domain={manifest?.domain ?? { lat: [27.5, 37], lon: [32.5, 40] }}
+        attribution={mapAttribution(attribution)}
         marker={point}
         flyTo={flyTo}
         initialView={initialView}
@@ -573,7 +576,7 @@ function ForecastApp({ lang, initialManifest }: Props) {
       )}
 
       {toast && <div className="toast" role="status">{toast}</div>}
-      {showAbout && <About lang={lang} demo={demo} onClose={() => setShowAbout(false)} />}
+      {showAbout && <About lang={lang} demo={demo} attribution={attribution} onClose={() => setShowAbout(false)} />}
       <div className="sr-only" aria-live="polite">
         {!playing && step ? `${layerWord}, ${t(lang, activeModel === "ecmwf" ? "model.ecmwf" : "model.gfs")}, ${fmtDayLong(lang, step.ms)}` : ""}
       </div>

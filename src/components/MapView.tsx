@@ -29,6 +29,8 @@ interface Props {
   theme: Theme;
   overlay: OverlayInput | null;
   domain: { lat: [number, number]; lon: [number, number] };
+  /** Custom attribution text of the map control (see lib/attribution.ts). */
+  attribution: string;
   marker: { lng: number; lat: number } | null;
   flyTo: FlyTarget | null;
   initialView: { lng: number; lat: number; zoom: number };
@@ -44,6 +46,8 @@ export default function MapView(p: Props) {
   const box = useRef<HTMLDivElement>(null);
   const map = useRef<maplibregl.Map | null>(null);
   const markerRef = useRef<maplibregl.Marker | null>(null);
+  /** The attribution control and the text it was built with (MapLibre fixes the text at construction). */
+  const attrControl = useRef<{ control: maplibregl.AttributionControl; text: string } | null>(null);
   /** True between a style's "style.load" and the next setStyle(): sources and layers can be added. */
   const styleReady = useRef(false);
   // Latest props for use inside long-lived map callbacks
@@ -100,7 +104,10 @@ export default function MapView(p: Props) {
     });
     m.touchZoomRotate.disableRotation();
     m.keyboard.disableRotation();
-    m.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: "Open-Meteo · ECMWF · NOAA" }), "bottom-right");
+    const attrText = latest.current.attribution;
+    const attr = new maplibregl.AttributionControl({ compact: true, customAttribution: attrText });
+    m.addControl(attr, "bottom-right");
+    attrControl.current = { control: attr, text: attrText };
     // On the end side, away from the banners that stack on the start side (left in English, right in Arabic)
     m.addControl(new maplibregl.NavigationControl({ showCompass: false }), latest.current.lang === "ar" ? "top-left" : "top-right");
     m.on("style.load", () => {
@@ -121,6 +128,17 @@ export default function MapView(p: Props) {
       map.current = null;
     };
   }, []);
+
+  // The credit follows the manifest (it can change from Open-Meteo to direct sources while the page is open)
+  useEffect(() => {
+    const m = map.current;
+    const cur = attrControl.current;
+    if (!m || !cur || cur.text === p.attribution) return;
+    m.removeControl(cur.control);
+    const control = new maplibregl.AttributionControl({ compact: true, customAttribution: p.attribution });
+    m.addControl(control, "bottom-right");
+    attrControl.current = { control, text: p.attribution };
+  }, [p.attribution]);
 
   // Basemap follows theme and language
   useEffect(() => {

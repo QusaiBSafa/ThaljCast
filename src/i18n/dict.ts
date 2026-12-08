@@ -90,6 +90,11 @@ const en = {
   "attrib.ecmwf": "ECMWF open data (CC BY 4.0)",
   "attrib.noaa": "NOAA GFS",
   "attrib.map": "Map: OpenFreeMap, © OpenMapTiles, data © OpenStreetMap contributors",
+  "attrib.ecmwf.direct":
+    "Map forecasts: based on data and products of the European Centre for Medium-Range Weather Forecasts (ECMWF), © {year} ECMWF, www.ecmwf.int, licensed CC BY 4.0. ThaljCast has modified the data: cropped to the region, summed into 3- and 6-hour steps, snow converted to cm, freezing level derived.",
+  "attrib.noaa.direct":
+    "GFS: derived from NOAA/NCEP Global Forecast System data (public domain, CC0). Snowfall and freezing level are ThaljCast estimates, not original NOAA products. NOAA does not endorse ThaljCast.",
+  "attrib.openmeteo.popup": "Point forecasts in the popup: Open-Meteo (CC BY 4.0).",
 } as const;
 
 export type DictKey = keyof typeof en;
@@ -179,6 +184,11 @@ const ar: Record<DictKey, string> = {
   "attrib.ecmwf": "بيانات ECMWF المفتوحة (CC BY 4.0)",
   "attrib.noaa": "NOAA GFS",
   "attrib.map": "الخريطة: OpenFreeMap، © OpenMapTiles، بيانات © مساهمو OpenStreetMap",
+  "attrib.ecmwf.direct":
+    "توقعات الخريطة: مبنية على بيانات ومنتجات المركز الأوروبي للتنبؤات الجوية متوسطة المدى (ECMWF)، © {year} ECMWF، www.ecmwf.int، بترخيص CC BY 4.0. أجرى ثلج كاست تعديلات على البيانات: اقتصاصها على المنطقة، وجمعها في فترات مدتها 3 و6 ساعات، وتحويل الثلج إلى سنتيمترات، واشتقاق مستوى التجمّد.",
+  "attrib.noaa.direct":
+    "GFS: مشتق من بيانات النظام العالمي للتنبؤ (GFS) التابع للإدارة الوطنية للمحيطات والغلاف الجوي/المراكز الوطنية للتنبؤ البيئي (NOAA/NCEP) (ملكية عامة، CC0). كمية الثلج ومستوى التجمّد تقديرات من ثلج كاست وليست منتجات أصلية من NOAA. ولا تؤيّد NOAA موقع ثلج كاست.",
+  "attrib.openmeteo.popup": "التوقعات النقطية في النافذة المنبثقة عند النقر على الخريطة: Open-Meteo (CC BY 4.0).",
 };
 
 const dicts: Record<Lang, Record<DictKey, string>> = { en, ar };

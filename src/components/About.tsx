@@ -2,8 +2,9 @@
 
 import { useEffect } from "react";
 import { t, type Lang } from "@/i18n/dict";
+import type { AttributionInfo } from "@/lib/attribution";
 
-export default function About({ lang, onClose, demo }: { lang: Lang; onClose: () => void; demo: boolean }) {
+export default function About({ lang, onClose, demo, attribution }: { lang: Lang; onClose: () => void; demo: boolean; attribution: AttributionInfo }) {
   useEffect(() => {
     const key = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", key);
@@ -23,9 +24,19 @@ export default function About({ lang, onClose, demo }: { lang: Lang; onClose: ()
         </p>
         <h3>{t(lang, "about.credits")}</h3>
         <ul>
-          <li>{t(lang, "attrib.openmeteo")}</li>
-          <li>{t(lang, "attrib.ecmwf")}</li>
-          <li>{t(lang, "attrib.noaa")}</li>
+          {attribution.mode === "direct" ? (
+            <>
+              {attribution.ecmwf && <li>{t(lang, "attrib.ecmwf.direct", { year: attribution.year }).replace(/ {2,}/g, " ")}</li>}
+              {attribution.noaa && <li>{t(lang, "attrib.noaa.direct")}</li>}
+              <li>{t(lang, "attrib.openmeteo.popup")}</li>
+            </>
+          ) : (
+            <>
+              <li>{t(lang, "attrib.openmeteo")}</li>
+              <li>{t(lang, "attrib.ecmwf")}</li>
+              <li>{t(lang, "attrib.noaa")}</li>
+            </>
+          )}
           <li>{t(lang, "attrib.map")}</li>
         </ul>
         <button className="btn primary" onClick={onClose} autoFocus>
