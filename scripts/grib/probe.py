@@ -17,7 +17,7 @@ import ecmwf_open
 import gfs
 from decode import decode
 from engine import DataError, HttpLike, expect
-from idx import SelectionError, ecmwf_find, gfs_instant, gfs_run_total, parse_ecmwf_index, parse_gfs_idx
+from idx import SelectionError, ecmwf_find, gfs_instant, gfs_run_total, parse_ecmwf_index
 from errors import PipelineError
 
 GFS_SAMPLE_HOURS = [1, 6, 24, 120, 123, 168, 360]

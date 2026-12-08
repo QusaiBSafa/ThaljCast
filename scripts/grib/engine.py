@@ -10,7 +10,7 @@ from typing import Callable, Iterable, Protocol
 import numpy as np
 
 from crop import NX, NY
-from decode import Decoded, DecodeError, decode
+from decode import Decoded, decode
 from errors import PipelineError
 
 

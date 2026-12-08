@@ -8,7 +8,7 @@ paths, not the real files' contents. The real files are only checked by the `--p
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime
 
 import numpy as np
 

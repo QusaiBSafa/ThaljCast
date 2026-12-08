@@ -13,7 +13,7 @@ from decode import Decoded  # noqa: E402
 from engine import DataError  # noqa: E402
 from errors import PipelineError  # noqa: E402
 from idx import SelectionError  # noqa: E402
-from synthetic import FakeHttp, gfs_values, serve_gfs  # noqa: E402
+from synthetic import gfs_values, serve_gfs  # noqa: E402
 
 RUN = datetime(2026, 12, 8, 0, tzinfo=timezone.utc)
 AVAIL = datetime(2026, 12, 8, 4, 40, tzinfo=timezone.utc)

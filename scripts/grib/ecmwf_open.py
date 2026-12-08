@@ -19,7 +19,6 @@ from datetime import datetime, timedelta, timezone
 
 import numpy as np
 
-from crop import NX, NY
 from decode import Decoded
 from engine import DataError, HttpLike, Job, RunData, VarData, check_accumulation, expect, require_finite, run_jobs
 from idx import EcmwfEntry, ecmwf_find, parse_ecmwf_index
