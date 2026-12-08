@@ -176,6 +176,31 @@ jobs:
           args=(--source grib --grib-dir "$RUNNER_TEMP/grib")
           if [ "$FORCE" = "true" ]; then args+=(--force); fi
           npm run ingest -- "${args[@]}"
+      - name: Compare with production (job summary; skipped unless PROD_MANIFEST_URL is set)
+        if: vars.PROD_MANIFEST_URL != ''
+        continue-on-error: true
+        env:
+          PROD_MANIFEST_URL: ${{ vars.PROD_MANIFEST_URL }}
+          PREVIEW_MANIFEST_URL: ${{ vars.MANIFEST_URL }}
+        run: |
+          # Read-only: both manifests are public URLs. Compares the preview's run with the same run in production
+          # (its current or previous run); a mismatch is reported in the summary, not an error of the publish.
+          mkdir -p "$RUNNER_TEMP/compare"
+          curl -fsS "$PREVIEW_MANIFEST_URL" -o "$RUNNER_TEMP/preview-manifest.json"
+          for m in gfs ecmwf; do
+            run=$(jq -r ".models.$m.run // empty" "$RUNNER_TEMP/preview-manifest.json" | tr -d '\-T:Z')
+            [ -n "$run" ] || continue
+            npm run --silent compare -- --a "$PROD_MANIFEST_URL" --b "$PREVIEW_MANIFEST_URL" --model "$m" --run "${run:0:10}" \
+              --json "$RUNNER_TEMP/compare/$m.json" >> "$GITHUB_STEP_SUMMARY" || echo "compare $m: exit $?"
+          done
+      - name: Upload comparison data
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: grib-compare
+          path: ${{ runner.temp }}/compare/*.json
+          retention-days: 7
+          if-no-files-found: ignore
       - name: Upload run descriptions and logs
         if: always()
         uses: actions/upload-artifact@v4

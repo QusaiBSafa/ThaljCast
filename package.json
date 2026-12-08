@@ -12,7 +12,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "ingest": "tsx scripts/ingest/index.ts",
-    "make-demo": "tsx scripts/make-demo.ts"
+    "make-demo": "tsx scripts/make-demo.ts",
+    "compare": "tsx scripts/ingest/compare.ts"
   },
   "dependencies": {
     "@vercel/analytics": "^2.0.1",

@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { isManifest, type Manifest } from "../../src/lib/manifest";
 import { parseTcf } from "../../src/lib/tcf";
 import { assertGribIsolation, parseArgs } from "./cli";
-import { fixturePrecipAcc, wetness, writeGribFixture } from "./gribFixture";
+import { FIXTURE_SNOW_FRACTION, fixturePrecipAcc, wetness, writeGribFixture } from "./gribFixture";
 import { gribPointSource } from "./gribSource";
 import { runIngest, type Deps, type PointSource } from "./pipeline";
 import { dirStore, type Store } from "./store";
@@ -99,7 +99,7 @@ describe("runIngest --source grib (dry-run, synthetic fixture)", () => {
     expect(tcf.times).toHaveLength(56);
     const wet = wetness(0, 0, 39, 31);
     expect(tcf.get("precip", 0)[0]).toBeCloseTo(fixturePrecipAcc(3, wet), 1);
-    expect(tcf.get("snow", 0)[0]).toBeCloseTo(0.7 * 0.3 * fixturePrecipAcc(3, wet), 1);
+    expect(tcf.get("snow", 0)[0]).toBeCloseTo(0.7 * FIXTURE_SNOW_FRACTION * fixturePrecipAcc(3, wet), 1);
     // 6 h step at 150-168: 50/50 split of the ECMWF 6 h amount over (144,147] and (147,150]
     const a = tcf.get("precip", 48)[0]; // valid 147 h
     const b = tcf.get("precip", 49)[0]; // valid 150 h

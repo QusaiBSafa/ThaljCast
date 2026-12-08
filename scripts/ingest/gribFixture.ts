@@ -24,6 +24,9 @@ export interface FixtureOptions {
   dropPrecipHours?: number[];
 }
 
+/** Share of the fixture's precipitation that is snow (water equivalent) north of row 20. */
+export const FIXTURE_SNOW_FRACTION = 0.6;
+
 /** Cell-dependent wetness 0.2..1.2 (wetter towards the north-west). */
 export function wetness(iy: number, ix: number, ny: number, nx: number): number {
   return 0.2 + (1 - iy / (ny - 1)) * 0.6 + (1 - ix / (nx - 1)) * 0.4;
@@ -31,8 +34,8 @@ export function wetness(iy: number, ix: number, ny: number, nx: number): number 
 
 /** Accumulated precipitation in mm after `hour` hours at a cell with the given wetness. */
 export function fixturePrecipAcc(hour: number, wet: number, scale = 1): number {
-  // strictly increasing in `hour` (derivative 0.04 + 0.025 sin(hour/20) > 0), as an accumulation must be
-  return scale * wet * (0.04 * hour + 0.5 * (1 - Math.cos(hour / 20)));
+  // strictly increasing in `hour` (derivative 0.4 + 0.25 sin(hour/20) > 0), as an accumulation must be
+  return scale * wet * (0.4 * hour + 5 * (1 - Math.cos(hour / 20)));
 }
 
 export async function writeGribFixture(dir: string, opts: FixtureOptions): Promise<string> {
@@ -65,8 +68,8 @@ export async function writeGribFixture(dir: string, opts: FixtureOptions): Promi
   };
   for (const h of precipHours) {
     add("precip_acc", h, (iy, ix) => fixturePrecipAcc(h, wetness(iy, ix, grid.ny, grid.nx), opts.precipScale));
-    // snow water equivalent: 30% of the precipitation in the north, none south of row 20
-    add("snow_acc", h, (iy, ix) => (iy < 20 ? 0.3 : 0) * fixturePrecipAcc(h, wetness(iy, ix, grid.ny, grid.nx), opts.precipScale));
+    // snow water equivalent: 60% of the precipitation in the north, none south of row 20
+    add("snow_acc", h, (iy, ix) => (iy < 20 ? FIXTURE_SNOW_FRACTION : 0) * fixturePrecipAcc(h, wetness(iy, ix, grid.ny, grid.nx), opts.precipScale));
   }
   for (const h of levelHours) {
     for (const l of PRESSURE_LEVELS_HPA) {
