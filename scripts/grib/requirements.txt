@@ -1,0 +1,12 @@
+# Python 3.12. Lower bounds only: every version named here exists on PyPI (checked 2026-12-08), but none has
+# been tested against the real NOAA/ECMWF files yet. After the first green preview run, pin the exact versions
+# the run printed ("pip freeze" step in the workflow) and replace these lines.
+#
+# eccodes: ships its own ecCodes library (eccodeslib) on Linux wheels; >= 2.42 is what ECMWF recommends after the
+# 20 Oct 2026 IFS 50r1 change (docs/direct-pipeline-plan.md section 2.2).
+eccodes>=2.42.0
+# ecmwf-opendata: only used for its source URLs (ecmwf.opendata.urls.URLS: aws, ecmwf, ...). Needed >= 0.3.20
+# is not verified; 0.3.x is the series the plan researched.
+ecmwf-opendata>=0.3.20
+numpy>=1.26
+requests>=2.31

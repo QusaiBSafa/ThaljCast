@@ -43,3 +43,7 @@ next-env.d.ts
 # ingest dry-run output
 .ingest-out/
 /public/maplibre/
+
+# python (scripts/grib)
+__pycache__/
+.pytest_cache/
