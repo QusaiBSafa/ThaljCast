@@ -1,0 +1,11 @@
+# Edit this file and push to branch feat/direct-grib-pipeline to start the "ingest-grib-preview" workflow.
+# (A workflow file that exists only on a branch cannot be started with "Run workflow", but a push can.)
+#
+# publish: false  -> probe only: reads the real GFS/ECMWF index files, downloads one message per field and prints
+#                    what it found. Nothing is written to Blob.
+# publish: true   -> after a green probe, fetch the newest complete run of both models and publish it to the PREVIEW
+#                    Blob store under preview/grib/ (never production).
+#
+# Optional: run: YYYYMMDDHH (00 or 12) pins the run (use the production run to compare), force: true re-publishes a
+# run that is already published. Last touched for: first probe.
+publish: false

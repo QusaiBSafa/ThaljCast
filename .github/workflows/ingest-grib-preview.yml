@@ -1,0 +1,186 @@
+name: ingest-grib-preview
+
+# Preview of the direct GRIB pipeline (docs/direct-pipeline-plan.md). It publishes ONLY to the preview Blob store
+# under preview/grib/, with the "preview" environment's own token. It never touches the production manifest.
+#
+# Start it by editing .github/grib-preview-trigger and pushing to feat/direct-grib-pipeline. "Run workflow"
+# (workflow_dispatch) only works once a workflow of this name also exists on the default branch.
+#
+# Switches: the file's "publish:" line (push) or the "publish" input (dispatch); and the repository variable
+# GRIB_PREVIEW_PUBLISH = false, which turns publishing off whatever the file says. The probe job always runs first
+# and never writes to Blob.
+
+on:
+  push:
+    branches: [feat/direct-grib-pipeline]
+    paths: [".github/grib-preview-trigger"]
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish to the preview Blob store (false = probe only)
+        type: boolean
+        default: false
+      run:
+        description: "Pin the run (YYYYMMDDHH, 00 or 12); empty = newest complete run"
+        type: string
+        default: ""
+      force:
+        description: Re-publish a run that is already published
+        type: boolean
+        default: false
+
+# Not the production group ("ingest"): preview runs never queue behind or cancel production ingests.
+concurrency:
+  group: ingest-grib-preview
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    # Never on main. (The production workflow has the opposite guard.)
+    if: github.ref != 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # No environment here: this job sees no secrets at all.
+    outputs:
+      publish: ${{ steps.decide.outputs.publish }}
+      run: ${{ steps.decide.outputs.run }}
+      force: ${{ steps.decide.outputs.force }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Decide what to do
+        id: decide
+        env:
+          EVENT: ${{ github.event_name }}
+          INPUT_PUBLISH: ${{ inputs.publish }}
+          INPUT_RUN: ${{ inputs.run }}
+          INPUT_FORCE: ${{ inputs.force }}
+          KILL_SWITCH: ${{ vars.GRIB_PREVIEW_PUBLISH }}
+        run: |
+          publish=false; run=""; force=false
+          if [ "$EVENT" = "workflow_dispatch" ]; then
+            publish="$INPUT_PUBLISH"; run="$INPUT_RUN"; force="$INPUT_FORCE"
+          else
+            f=.github/grib-preview-trigger
+            grep -Eq '^publish:[[:space:]]*true[[:space:]]*$' "$f" && publish=true
+            grep -Eq '^force:[[:space:]]*true[[:space:]]*$' "$f" && force=true
+            run="$(sed -n 's/^run:[[:space:]]*\([0-9]\{10\}\)[[:space:]]*$/\1/p' "$f" | head -n 1)"
+          fi
+          if [ "$KILL_SWITCH" = "false" ]; then publish=false; echo "GRIB_PREVIEW_PUBLISH=false: publishing is switched off"; fi
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          echo "force=$force" >> "$GITHUB_OUTPUT"
+          echo "publish=$publish run=${run:-newest} force=$force"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: scripts/grib/requirements.txt
+      - run: python -m pip install --upgrade pip
+      - run: pip install -r scripts/grib/requirements.txt
+      - name: ecCodes self-check
+        run: python -m eccodes selfcheck
+      - name: Installed versions (pin these in requirements.txt after the first green run)
+        run: |
+          {
+            echo '### Python packages'
+            echo '```'
+            pip freeze | grep -i -E '^(eccodes|eccodeslib|ecmwf-opendata|numpy|requests)=='
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Probe (reads the real files, writes nothing to Blob)
+        env:
+          PIN_RUN: ${{ steps.decide.outputs.run }}
+        run: |
+          args=(--probe --out "$RUNNER_TEMP/probe")
+          if [ -n "$PIN_RUN" ]; then args+=(--run "$PIN_RUN"); fi
+          python scripts/grib/fetch.py "${args[@]}"
+      - name: Probe report in the job summary
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/probe/probe/report.txt" ]; then
+            { echo '### Probe report'; echo '```'; cat "$RUNNER_TEMP/probe/probe/report.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Upload probe report and sample index files
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: grib-probe
+          path: ${{ runner.temp }}/probe/probe
+          retention-days: 7
+          if-no-files-found: warn
+
+  publish:
+    needs: probe
+    # Easy to switch off: publish=false in .github/grib-preview-trigger, the dispatch input, or the repository
+    # variable GRIB_PREVIEW_PUBLISH=false. Without any of them this job is skipped and the run is probe-only.
+    if: github.ref != 'refs/heads/main' && needs.probe.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    # Preview environment: its own Blob token (preview store) and MANIFEST_URL variable. Deployment branch rule
+    # on that environment: feat/direct-grib-pipeline only.
+    environment: preview
+    env:
+      BLOB_PREFIX: preview/grib/
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: scripts/grib/requirements.txt
+      - run: python -m pip install --upgrade pip
+      - run: pip install -r scripts/grib/requirements.txt
+      - name: ecCodes self-check
+        run: python -m eccodes selfcheck
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Current preview run (decides what is new)
+        id: current
+        env:
+          MANIFEST_URL: ${{ vars.MANIFEST_URL }}
+          PIN_RUN: ${{ needs.probe.outputs.run }}
+          FORCE: ${{ needs.probe.outputs.force }}
+        run: |
+          skip=()
+          if [ -z "$PIN_RUN" ] && [ "$FORCE" != "true" ]; then
+            code=$(curl -sS -o "$RUNNER_TEMP/current.json" -w '%{http_code}' "$MANIFEST_URL" || true)
+            echo "preview manifest: HTTP $code"
+            if [ "$code" = "200" ]; then
+              for m in gfs ecmwf; do
+                r=$(jq -r ".models.$m.run // empty" "$RUNNER_TEMP/current.json")
+                if [ -n "$r" ]; then skip+=(--skip-if-not-newer "$m=$r"); echo "$m published: $r"; fi
+              done
+            fi
+          fi
+          printf '%s\n' "${skip[@]}" > "$RUNNER_TEMP/skip-args.txt"
+      - name: Fetch and decode GRIB
+        env:
+          PIN_RUN: ${{ needs.probe.outputs.run }}
+        run: |
+          args=(--out "$RUNNER_TEMP/grib" --workers 12)
+          if [ -n "$PIN_RUN" ]; then args+=(--run "$PIN_RUN"); fi
+          while IFS= read -r a; do [ -n "$a" ] && args+=("$a"); done < "$RUNNER_TEMP/skip-args.txt"
+          python scripts/grib/fetch.py "${args[@]}"
+      - name: Publish to the preview store
+        env:
+          BLOB_READ_WRITE_TOKEN: ${{ secrets.BLOB_READ_WRITE_TOKEN }}
+          MANIFEST_URL: ${{ vars.MANIFEST_URL }}
+          FORCE: ${{ needs.probe.outputs.force }}
+        run: |
+          args=(--source grib --grib-dir "$RUNNER_TEMP/grib")
+          if [ "$FORCE" = "true" ]; then args+=(--force); fi
+          npm run ingest -- "${args[@]}"
+      - name: Upload run descriptions and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: grib-run-meta
+          path: ${{ runner.temp }}/grib/*/*/meta.json
+          retention-days: 7
+          if-no-files-found: warn
