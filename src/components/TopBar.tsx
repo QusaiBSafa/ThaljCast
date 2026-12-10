@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { trackLanguageChange } from "@/lib/analytics";
 import { searchPlaces, type Place } from "@/data/point";
 import { MODELS, type ModelId } from "@/lib/models";
@@ -199,7 +200,8 @@ export default function TopBar(p: Props) {
           {t(lang, MODELS[p.model].labelKey)} <span aria-hidden="true">▾</span>
         </button>
       ) : null}
-      {sheet && <ModelSheet p={p} shown={shownModels} onClose={() => setSheet(false)} />}
+      {/* In the body, not here: the top bar's backdrop filter would make "fixed" relative to the bar */}
+      {sheet && createPortal(<ModelSheet p={p} shown={shownModels} onClose={() => setSheet(false)} />, document.body)}
       {p.fresh.items?.length ? (
         <button className={`pill fresh multi${p.fresh.items.length > 2 ? " many" : ""}`} onClick={p.onAbout} title={t(lang, "about.info")} aria-label={p.fresh.items.map((i) => i.title).join("; ")}>
           {p.fresh.items.map((i) => (

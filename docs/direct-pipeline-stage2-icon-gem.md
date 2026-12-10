@@ -1,6 +1,7 @@
 # Direct pipeline, Stage 2: DWD ICON global and Canada GEM (GDPS)
 
-Status: investigation only, branch `feat/direct-grib-pipeline`, 2026-12-10. Nothing here was run against the live hosts.
+Status: investigation (sections 0 to 9) plus an **implementation that has never touched the live hosts** (section 10),
+branch `feat/direct-grib-pipeline`, 2026-12-10. Nothing here was run against the live hosts.
 Builds on `docs/direct-pipeline-plan.md` (Stage 1, GFS + ECMWF, working on the preview).
 
 **Evidence tags.** **VERIFIED** = read from an official source (URL given). **VERIFIED (2nd)** = read from a reliable
@@ -283,3 +284,44 @@ doc before the fetcher task starts.
 4. Attribution texts (§6.2) and wording for DWD under GeoNutzV; confirm ECCC "does not endorse" line.
 5. Poll schedule: two more models add ~4 runs/day; acceptable Actions time (free while public).
 6. Production rollout stays out of scope until GFS/ECMWF Stage 1 is promoted.
+
+---
+
+## 10. Implementation status (written after the code, still nothing verified against real files)
+
+Owner decisions: both models now, preview only; a model with no native snowfall field is **hidden from the snow layer**
+(rain only), its snow is never estimated; phone UI = model picker sheet; the two-row freshness pill keeps working.
+
+| Task | State | Where |
+|---|---|---|
+| S2-0 registry | done | `src/lib/models.ts` (`MODELS`, `MODEL_ORDER`, `isModelId`, `modelSupportsLayer`, `pickActiveModel`, `modelsForLayer`) |
+| S2-1 GEM probe | done, unrun | `scripts/grib/probe_nwp.py`, `fetch.py --probe --model gem` |
+| S2-2 engine | done (synthetic tests) | `engine.py` hooks, `net.get_file`, `decode.decode_raw`, `regrid.py` |
+| S2-3 GEM fetcher | done, discovery at run time, unrun | `scripts/grib/gem.py` (`NAME_OVERRIDES` pins names after the first probe) |
+| S2-4 TS per model | done | `gribSource.ts` schedules, `build.ts` `chunksFor`, `manifestBuild.ts` attribution per model, `pipeline.ts` |
+| S2-5 workflow + UI | done | workflow optional steps, `TopBar` picker, About credits, `dict.ts` |
+| S2-6 ICON probe | done, unrun | `probe_nwp.py` `probe_icon` |
+| S2-7 ICON grid | done (synthetic grids) | `regrid.IconBoxMean` |
+| S2-8 ICON fetcher | done, discovery at run time, unrun | `scripts/grib/icon.py` |
+
+**Snow capability.** `meta.json` carries `layers` (`["snow","rain"]`, or `["rain"]` when discovery finds no native snowfall
+field). Rain-only runs have no `snow_acc`, their TCF chunks have no `snow` variable, and the manifest entry gets
+`"layers": ["rain"]` (written only when a layer is missing, so GFS, ECMWF and Open-Meteo manifests are byte-identical to
+before). The UI hides such a model from the snow layer (segmented control and phone sheet; the sheet says why), keeps the
+user's choice as a preference and returns to it when the layer is switched back, and city pages skip it.
+Tests: `src/lib/models.test.ts`, `src/data/store.test.ts`, `src/components/TopBar.test.ts`, `scripts/ingest/gribNwp.test.ts`.
+
+**Failure isolation.** `fetch.py` exit codes: 0 ok, 1 gfs or ecmwf failed, 2 bad usage, **3 only gem or icon failed**
+(everything that succeeded is on disk, `fetch-status.json` says what happened). `npm run ingest` uses the same 1 / 3. The
+workflow runs gem and icon in their own steps (probe, fetch) that cannot fail the job; the publish step treats exit 3 as a
+warning. The job summary lists exit codes and the end of each failed log.
+
+**Choices that need the owner or the first probe**
+- "Rain" for a rain-only model is **all precipitation** (it cannot split snow out), so wet snow shows as rain there.
+- The SEO and FAQ copy still says "two global weather models": production still serves two. Update when the preview is promoted.
+- Open-Meteo has no confirmed GEM global id, so the GEM popup shows model grid values. `dwd_icon_global` is named on Open-Meteo's DWD page but its snowfall and freezing-level variables for it are unconfirmed.
+- The "N of 4 models agree" line (section 6.1) is not built; it was not part of the decision.
+- Accumulation tolerance for GEM/ICON is 0.25 mm per step (from ECMWF's observed 0.06 mm packing noise); snow may exceed precipitation by at most 0.5 mm. Both unverified for these models.
+- MSC's usage policy on directory listings, and the first poll schedule / Actions minutes for four models, are open.
+- Arabic strings (`model.*`, `attrib.dwd.direct`, `attrib.eccc.direct`) need a native reviewer.
+
