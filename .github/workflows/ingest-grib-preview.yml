@@ -9,6 +9,11 @@ name: ingest-grib-preview
 # Switches: the file's "publish:" line (push) or the "publish" input (dispatch); and the repository variable
 # GRIB_PREVIEW_PUBLISH = false, which turns publishing off whatever the file says. The probe job always runs first
 # and never writes to Blob.
+#
+# Models: gfs and ecmwf are required (a failure fails the job, as before). gem and icon (docs/direct-pipeline-stage2-
+# icon-gem.md) are optional: their probe, fetch and decode run in their own steps that can never fail the job or stop
+# the others from being published; a failure is reported as a warning and in the job summary with its exit code and
+# the end of its log. The "optional:" line of the trigger file (or the "optional" input) chooses them; empty = none.
 
 on:
   push:
@@ -24,6 +29,10 @@ on:
         description: "Pin the run (YYYYMMDDHH, 00 or 12); empty = newest complete run"
         type: string
         default: ""
+      optional:
+        description: "Optional models to probe and publish: gem, icon, both separated by a space, or empty for none"
+        type: string
+        default: "gem icon"
       force:
         description: Re-publish a run that is already published
         type: boolean
@@ -42,12 +51,13 @@ jobs:
     # Never on main. (The production workflow has the opposite guard.)
     if: github.ref != 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 35
     # No environment here: this job sees no secrets at all.
     outputs:
       publish: ${{ steps.decide.outputs.publish }}
       run: ${{ steps.decide.outputs.run }}
       force: ${{ steps.decide.outputs.force }}
+      optional: ${{ steps.decide.outputs.optional }}
     steps:
       - uses: actions/checkout@v4
       - name: Decide what to do
@@ -57,22 +67,27 @@ jobs:
           INPUT_PUBLISH: ${{ inputs.publish }}
           INPUT_RUN: ${{ inputs.run }}
           INPUT_FORCE: ${{ inputs.force }}
+          INPUT_OPTIONAL: ${{ inputs.optional }}
           KILL_SWITCH: ${{ vars.GRIB_PREVIEW_PUBLISH }}
         run: |
-          publish=false; run=""; force=false
+          publish=false; run=""; force=false; optional="gem icon"
           if [ "$EVENT" = "workflow_dispatch" ]; then
-            publish="$INPUT_PUBLISH"; run="$INPUT_RUN"; force="$INPUT_FORCE"
+            publish="$INPUT_PUBLISH"; run="$INPUT_RUN"; force="$INPUT_FORCE"; optional="$INPUT_OPTIONAL"
           else
             f=.github/grib-preview-trigger
             grep -Eq '^publish:[[:space:]]*true[[:space:]]*$' "$f" && publish=true
             grep -Eq '^force:[[:space:]]*true[[:space:]]*$' "$f" && force=true
             run="$(sed -n 's/^run:[[:space:]]*\([0-9]\{10\}\)[[:space:]]*$/\1/p' "$f" | head -n 1)"
+            if grep -Eq '^optional:' "$f"; then optional="$(sed -n 's/^optional:[[:space:]]*\(.*[^[:space:]]\)[[:space:]]*$/\1/p' "$f" | head -n 1)"; fi
           fi
+          # Only gem and icon, each at most once: the value ends up in shell loops
+          optional="$(printf '%s\n' $optional | grep -E '^(gem|icon)$' | sort -u | tr '\n' ' ' | sed 's/ $//')"
           if [ "$KILL_SWITCH" = "false" ]; then publish=false; echo "GRIB_PREVIEW_PUBLISH=false: publishing is switched off"; fi
           echo "publish=$publish" >> "$GITHUB_OUTPUT"
           echo "run=$run" >> "$GITHUB_OUTPUT"
           echo "force=$force" >> "$GITHUB_OUTPUT"
-          echo "publish=$publish run=${run:-newest} force=$force"
+          echo "optional=$optional" >> "$GITHUB_OUTPUT"
+          echo "publish=$publish run=${run:-newest} force=$force optional=[$optional]"
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -90,23 +105,58 @@ jobs:
             pip freeze | grep -i -E '^(eccodes|eccodeslib|ecmwf-opendata|numpy|requests)=='
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-      - name: Probe (reads the real files, writes nothing to Blob)
+      - name: Probe gfs and ecmwf (reads the real files, writes nothing to Blob; a problem fails the job)
         env:
           PIN_RUN: ${{ steps.decide.outputs.run }}
         run: |
-          args=(--probe --out "$RUNNER_TEMP/probe")
+          args=(--probe --model gfs --model ecmwf --out "$RUNNER_TEMP/probe")
           if [ -n "$PIN_RUN" ]; then args+=(--run "$PIN_RUN"); fi
           python scripts/grib/fetch.py "${args[@]}"
+      - name: Probe the optional models (never fails the job)
+        id: probe_optional
+        # continue-on-error is the second safety net after the per-model catch below (a step timeout would otherwise fail the job)
+        continue-on-error: true
+        env:
+          PIN_RUN: ${{ steps.decide.outputs.run }}
+          OPTIONAL: ${{ steps.decide.outputs.optional }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/probe/probe/logs" "$RUNNER_TEMP/optional"
+          for m in $OPTIONAL; do
+            args=(--probe --model "$m" --out "$RUNNER_TEMP/probe")
+            if [ -n "$PIN_RUN" ]; then args+=(--run "$PIN_RUN"); fi
+            set +e
+            timeout 600 python scripts/grib/fetch.py "${args[@]}" 2>&1 | tee "$RUNNER_TEMP/probe/probe/logs/probe-$m.log"
+            code=${PIPESTATUS[0]}
+            set -e
+            echo "$m probe exit $code"
+            printf '%s\t%s\tprobe\n' "$m" "$code" >> "$RUNNER_TEMP/optional/status.tsv"
+            if [ "$code" != "0" ]; then echo "::warning title=Optional model $m: probe exit $code::see the Probe report and the grib-probe artifact (logs/probe-$m.log); gfs and ecmwf are unaffected"; fi
+          done
+          exit 0
       - name: Probe report in the job summary
         if: always()
         run: |
           if [ -f "$RUNNER_TEMP/probe/probe/report.txt" ]; then
             { echo '### Probe report'; echo '```'; cat "$RUNNER_TEMP/probe/probe/report.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           fi
+          if [ -f "$RUNNER_TEMP/optional/status.tsv" ]; then
+            {
+              echo '### Optional models (gem, icon): probe exit codes'
+              echo '| model | exit | meaning |'
+              echo '|---|---|---|'
+              while IFS=$'\t' read -r m code what; do
+                echo "| $m | $code | $([ "$code" = 0 ] && echo ok || echo 'PROBLEM: logs/probe-'"$m"'.log in the grib-probe artifact') |"
+              done < "$RUNNER_TEMP/optional/status.tsv"
+            } >> "$GITHUB_STEP_SUMMARY"
+            for m in $(awk -F'\t' '$2 != 0 {print $1}' "$RUNNER_TEMP/optional/status.tsv"); do
+              { echo "#### $m: end of the probe log"; echo '```'; tail -n 40 "$RUNNER_TEMP/probe/probe/logs/probe-$m.log" 2>/dev/null || true; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+            done
+          fi
       - name: Upload probe report and sample index files
         if: always()
         uses: actions/upload-artifact@v4
         with:
+          # report.txt, report-<model>.txt, result.json, probe-status.json, logs/ and samples/ (small real files per model)
           name: grib-probe
           path: ${{ runner.temp }}/probe/probe
           retention-days: 7
@@ -147,26 +197,49 @@ jobs:
           PIN_RUN: ${{ needs.probe.outputs.run }}
           FORCE: ${{ needs.probe.outputs.force }}
         run: |
-          skip=()
+          : > "$RUNNER_TEMP/skip.txt"
           if [ -z "$PIN_RUN" ] && [ "$FORCE" != "true" ]; then
             code=$(curl -sS -o "$RUNNER_TEMP/current.json" -w '%{http_code}' "$MANIFEST_URL" || true)
             echo "preview manifest: HTTP $code"
             if [ "$code" = "200" ]; then
-              for m in gfs ecmwf; do
+              for m in gfs ecmwf gem icon; do
                 r=$(jq -r ".models.$m.run // empty" "$RUNNER_TEMP/current.json")
-                if [ -n "$r" ]; then skip+=(--skip-if-not-newer "$m=$r"); echo "$m published: $r"; fi
+                if [ -n "$r" ]; then echo "$m=$r" >> "$RUNNER_TEMP/skip.txt"; echo "$m published: $r"; fi
               done
             fi
           fi
-          printf '%s\n' "${skip[@]}" > "$RUNNER_TEMP/skip-args.txt"
-      - name: Fetch and decode GRIB
+      - name: Fetch and decode GRIB, gfs and ecmwf (a failure fails the job, as before)
         env:
           PIN_RUN: ${{ needs.probe.outputs.run }}
         run: |
-          args=(--out "$RUNNER_TEMP/grib" --workers 12)
+          args=(--model gfs --model ecmwf --out "$RUNNER_TEMP/grib" --workers 12)
           if [ -n "$PIN_RUN" ]; then args+=(--run "$PIN_RUN"); fi
-          while IFS= read -r a; do [ -n "$a" ] && args+=("$a"); done < "$RUNNER_TEMP/skip-args.txt"
+          for m in gfs ecmwf; do
+            r=$(sed -n "s/^$m=//p" "$RUNNER_TEMP/skip.txt" | head -n 1)
+            if [ -n "$r" ]; then args+=(--skip-if-not-newer "$m=$r"); fi
+          done
           python scripts/grib/fetch.py "${args[@]}"
+      - name: Fetch and decode the optional models (never fails the job, never blocks the publish step)
+        continue-on-error: true
+        env:
+          PIN_RUN: ${{ needs.probe.outputs.run }}
+          OPTIONAL: ${{ needs.probe.outputs.optional }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/optional"
+          for m in $OPTIONAL; do
+            args=(--model "$m" --out "$RUNNER_TEMP/grib" --workers 12)
+            if [ -n "$PIN_RUN" ]; then args+=(--run "$PIN_RUN"); fi
+            r=$(sed -n "s/^$m=//p" "$RUNNER_TEMP/skip.txt" | head -n 1)
+            if [ -n "$r" ]; then args+=(--skip-if-not-newer "$m=$r"); fi
+            set +e
+            timeout 1500 python scripts/grib/fetch.py "${args[@]}" 2>&1 | tee "$RUNNER_TEMP/optional/fetch-$m.log"
+            code=${PIPESTATUS[0]}
+            set -e
+            echo "$m fetch exit $code"
+            printf '%s\t%s\tfetch\n' "$m" "$code" >> "$RUNNER_TEMP/optional/status.tsv"
+            if [ "$code" != "0" ]; then echo "::warning title=Optional model $m: fetch exit $code::$m is not published this time; gfs and ecmwf are unaffected (see the job summary)"; fi
+          done
+          exit 0
       - name: Publish to the preview store
         env:
           BLOB_READ_WRITE_TOKEN: ${{ secrets.BLOB_READ_WRITE_TOKEN }}
@@ -175,7 +248,46 @@ jobs:
         run: |
           args=(--source grib --grib-dir "$RUNNER_TEMP/grib")
           if [ "$FORCE" = "true" ]; then args+=(--force); fi
-          npm run ingest -- "${args[@]}"
+          # Every model that was fetched is published on its own: exit 3 = only gem/icon failed, the rest is live.
+          set +e
+          npm run ingest -- "${args[@]}" 2>&1 | tee "$RUNNER_TEMP/optional/ingest.log"
+          code=${PIPESTATUS[0]}
+          set -e
+          echo "ingest exit $code"
+          printf 'ingest\t%s\tpublish\n' "$code" >> "$RUNNER_TEMP/optional/status.tsv"
+          if [ "$code" = "3" ]; then
+            echo "::warning title=Optional model failed to publish::gfs and ecmwf were published; see the job summary"
+            exit 0
+          fi
+          exit "$code"
+      - name: Optional models in the job summary
+        if: always()
+        run: |
+          [ -f "$RUNNER_TEMP/optional/status.tsv" ] || exit 0
+          {
+            echo '### Models: what happened'
+            echo '| step | exit | result |'
+            echo '|---|---|---|'
+            while IFS=$'\t' read -r m code what; do
+              case "$code" in
+                0) res=ok ;;
+                3) res='optional model(s) failed, the rest was published' ;;
+                124) res='TIMED OUT' ;;
+                *) res='FAILED' ;;
+              esac
+              echo "| $m $what | $code | $res |"
+            done < "$RUNNER_TEMP/optional/status.tsv"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ -f "$RUNNER_TEMP/grib/fetch-status.json" ]; then
+            { echo '#### fetch-status.json'; echo '```json'; cat "$RUNNER_TEMP/grib/fetch-status.json"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          for f in "$RUNNER_TEMP"/optional/fetch-*.log; do
+            [ -f "$f" ] || continue
+            m=$(basename "$f" .log); m=${m#fetch-}
+            if awk -F'\t' -v m="$m" '$1 == m && $3 == "fetch" && $2 != 0 {found=1} END {exit !found}' "$RUNNER_TEMP/optional/status.tsv"; then
+              { echo "#### $m: end of the fetch log (failed)"; echo '```'; tail -n 40 "$f"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done
       - name: Compare with production (job summary; skipped unless PROD_MANIFEST_URL is set)
         if: vars.PROD_MANIFEST_URL != ''
         continue-on-error: true
@@ -187,6 +299,7 @@ jobs:
           # (its current or previous run); a mismatch is reported in the summary, not an error of the publish.
           mkdir -p "$RUNNER_TEMP/compare"
           curl -fsS "$PREVIEW_MANIFEST_URL" -o "$RUNNER_TEMP/preview-manifest.json"
+          # Only gfs and ecmwf exist in production; gem and icon have nothing to compare with.
           for m in gfs ecmwf; do
             run=$(jq -r ".models.$m.run // empty" "$RUNNER_TEMP/preview-manifest.json" | tr -d '\-T:Z')
             [ -n "$run" ] || continue
@@ -206,6 +319,10 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: grib-run-meta
-          path: ${{ runner.temp }}/grib/*/*/meta.json
+          path: |
+            ${{ runner.temp }}/grib/*/*/meta.json
+            ${{ runner.temp }}/grib/fetch-status.json
+            ${{ runner.temp }}/optional/*.log
+            ${{ runner.temp }}/optional/status.tsv
           retention-days: 7
           if-no-files-found: warn

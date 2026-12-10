@@ -244,7 +244,17 @@ def exit_code(status: dict[str, dict], out: Path, what: str) -> int:
         print(f"  FAILED {m}{' (optional, the others are unaffected)' if m not in REQUIRED else ''}{': ' + err if err else ''}")
     d = out / "probe" if what == "probe" else out
     d.mkdir(parents=True, exist_ok=True)
-    (d / f"{what}-status.json").write_text(json.dumps({"exit": code, "models": status}, indent=1) + "\n")
+    # Merged with earlier calls into the same directory (the workflow runs the required and the optional models in
+    # separate steps); "exit" is this call's.
+    path = d / f"{what}-status.json"
+    merged: dict[str, dict] = {}
+    if path.exists():
+        try:
+            merged = dict(json.loads(path.read_text()).get("models", {}))
+        except (ValueError, AttributeError):
+            merged = {}
+    merged.update(status)
+    path.write_text(json.dumps({"exit": code, "models": merged}, indent=1) + "\n")
     return code
 
 

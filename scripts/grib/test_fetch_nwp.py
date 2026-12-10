@@ -224,6 +224,15 @@ def test_probe_in_two_steps_keeps_both_reports(small, tmp_path):
     text = (tmp_path / "probe" / "report.txt").read_text()
     assert text.index("== GFS") < text.index("== ECMWF") < text.index("== Canada GEM") < text.index("== DWD ICON")
     assert json.loads((tmp_path / "probe" / "result.json").read_text()) == {"gfs": True, "ecmwf": True, "gem": True, "icon": True}
+    # the status file is merged the same way (the workflow reads it for its summary)
+    assert set(status(tmp_path, "probe/probe-status.json")["models"]) == {"gfs", "ecmwf", "gem", "icon"}
+
+
+def test_fetch_status_is_merged_across_calls(small, tmp_path):
+    assert run_main(tmp_path, "--model", "gfs", "--model", "ecmwf") == 0
+    assert run_main(tmp_path, "--model", "gem") == 0
+    st = status(tmp_path)
+    assert set(st["models"]) == {"gfs", "ecmwf", "gem"} and st["exit"] == 0
 
 
 def test_probe_says_what_it_saw_when_the_layout_is_unrecognisable(small, tmp_path, capsys):

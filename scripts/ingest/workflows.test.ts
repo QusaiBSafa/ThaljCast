@@ -92,4 +92,65 @@ describe("ingest-grib-preview.yml (preview)", () => {
     expect(trigger).toMatch(/^publish: false$/m);
     expect(trigger).not.toMatch(/^publish: true$/m);
   });
+
+  it("the required models are fetched and probed in their own steps that can still fail the job", () => {
+    const probe = jobBlock(yaml, "probe");
+    expect(probe).toMatch(/--probe --model gfs --model ecmwf/);
+    expect(stepBlock(probe, "Probe gfs and ecmwf")).not.toMatch(/continue-on-error/);
+    const publish = jobBlock(yaml, "publish");
+    const required = stepBlock(publish, "Fetch and decode GRIB, gfs and ecmwf");
+    expect(required).toMatch(/--model gfs --model ecmwf/);
+    expect(required).not.toMatch(/continue-on-error/);
+    expect(required).not.toMatch(/\bgem\b|\bicon\b/);
+  });
+
+  it("gem and icon run in steps that cannot fail the job or stop the publish step, and report exit codes", () => {
+    for (const [job, name] of [["probe", "Probe the optional models"], ["publish", "Fetch and decode the optional models"]] as const) {
+      const step = stepBlock(jobBlock(yaml, job), name);
+      expect(step, name).toMatch(/^ {8}continue-on-error: true$/m);
+      expect(step, name).toMatch(/timeout \d+ python scripts\/grib\/fetch\.py/);
+      expect(step, name).toMatch(/PIPESTATUS\[0\]/);
+      expect(step, name).toMatch(/::warning title=Optional model/);
+      expect(step, name).toMatch(/^ {10}exit 0$/m);
+    }
+  });
+
+  it("the publish step publishes whatever succeeded: exit 3 (only optional models failed) is not a failure, any other code is", () => {
+    const step = stepBlock(jobBlock(yaml, "publish"), "Publish to the preview store");
+    expect(step).toMatch(/if \[ "\$code" = "3" \]/);
+    expect(step).toMatch(/exit "\$code"/);
+    expect(step).toMatch(/--source grib/);
+  });
+
+  it("the job summary lists the optional models' exit codes and the end of the log of each failed one", () => {
+    expect(yaml).toMatch(/### Optional models \(gem, icon\): probe exit codes/);
+    expect(yaml).toMatch(/### Models: what happened/);
+    expect(yaml).toMatch(/end of the fetch log \(failed\)/);
+    expect(yaml).toMatch(/end of the probe log/);
+    expect(jobBlock(yaml, "probe")).toMatch(/grib-probe/);
+  });
+
+  it("only gem and icon can reach the shell loops, and the trigger file selects them", () => {
+    expect(yaml).toMatch(/grep -E '\^\(gem\|icon\)\$'/);
+    expect(trigger).toMatch(/^optional: gem icon$/m);
+  });
+
+  it("comparison with production stays limited to the models production has", () => {
+    expect(stepBlock(jobBlock(yaml, "publish"), "Compare with production")).toMatch(/for m in gfs ecmwf; do/);
+  });
 });
+
+/** The text of one step of a job block (from "      - name: <prefix>..." to the next step). */
+function stepBlock(job: string, namePrefix: string): string {
+  const lines = job.split("\n");
+  const start = lines.findIndex((l) => l.startsWith(`      - name: ${namePrefix}`));
+  if (start < 0) throw new Error(`step "${namePrefix}" not found`);
+  let end = lines.length;
+  for (let i = start + 1; i < lines.length; i++) {
+    if (/^ {6}- /.test(lines[i])) {
+      end = i;
+      break;
+    }
+  }
+  return lines.slice(start, end).join("\n");
+}
