@@ -7,5 +7,5 @@
 #                    Blob store under preview/grib/ (never production).
 #
 # Optional: run: YYYYMMDDHH (00 or 12) pins the run (use the production run to compare), force: true re-publishes a
-# run that is already published. Last touched for: first probe.
-publish: false
+# run that is already published. Last touched for: first publish.
+publish: true
