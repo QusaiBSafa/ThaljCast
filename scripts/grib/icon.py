@@ -39,7 +39,9 @@ LOG = logging.getLogger("icon")
 
 MODEL = "icon"
 DWD_BASE = "https://opendata.dwd.de"
-KNOWN_ROOT = f"{DWD_BASE}/weather/nwp/icon/grib"  # VERIFIED (2nd hand); may have moved in the 2026 feed migration
+# The old path (weather/nwp/icon/grib) is gone: the second real probe (2026-12-10) found weather/nwp/{snow4,v1} and, under
+# v1/m/, the model folders aicon, icon, icon-eu, icon-d2, icon-eps, ... The layout below v1/m/icon is NOT known yet.
+KNOWN_ROOT = f"{DWD_BASE}/weather/nwp/v1/m/icon"
 MAX_HOUR = 180
 PRESSURE_LEVELS_HPA = [1000, 925, 850, 700]  # same as scripts/ingest/freezing.ts
 G = 9.80665  # m s-2, geopotential (m2 s-2) -> geopotential height (m)
@@ -134,7 +136,7 @@ class Layout:
 def discover_root(http: HttpLike, base: str = DWD_BASE, known: str | None = None) -> tuple[str, list[str]]:
     """The directory that holds the `{HH}/` run directories. Tries the known path, then looks one level up (weather/nwp/)
     for an icon directory. Returns (root, trail); raises DataError with everything it looked at if there is none."""
-    known = known or f"{base}/weather/nwp/icon/grib"
+    known = known or f"{base}/weather/nwp/v1/m/icon"
     trail: list[str] = []
 
     def has_hours(url: str) -> bool:

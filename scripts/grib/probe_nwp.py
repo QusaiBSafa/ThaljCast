@@ -275,8 +275,9 @@ def probe_icon(http: HttpLike, now: datetime, only: datetime | None, out: Path, 
         rep.problem(str(err))
         # The old `icon/grib` path is gone after DWD's 2026 migration: look around. A bounded crawl (depth 3, at most 6
         # sub-directories per level, so about 45 requests) of the listings, so the next run can pin the new layout.
-        rep.say("  crawling weather/nwp/ to find the new layout:")
-        crawl_listing(http, f"{icon.DWD_BASE}/weather/nwp", 3, rep, out)
+        rep.say("  crawling the new layout (weather/nwp/v1/m/icon was found by the previous probe):")
+        crawl_listing(http, f"{icon.DWD_BASE}/weather/nwp/v1/m/icon", 4, rep, out, fan_out=8)
+        crawl_listing(http, f"{icon.DWD_BASE}/weather/nwp/v1/m", 1, rep, out)
         return rep
     for line in trail:
         rep.say(f"  {line}")

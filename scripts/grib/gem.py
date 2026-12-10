@@ -57,6 +57,12 @@ NAME_OVERRIDES: dict[str, str] = {}
 # Units as reported by ecCodes' `units` key (ASSUMED; a mismatch is an error and the probe prints the real ones).
 PRECIP_UNITS = {"kg m**-2", "kg m-2", "mm"}
 SNOW_UNITS = PRECIP_UNITS
+# VERIFIED by the second real probe (2026-12-10): MSC's `Precip-Accum` carries a local GRIB parameter that ecCodes cannot name
+# (paramId 0, shortName and units "unknown"), while `Snow-Accum` decodes as tsnowp in kg m**-2. The precipitation field is
+# therefore also accepted with units "unknown" (its documented unit is kg m-2 = mm, and values looked right: max 32 mm /
+# mean 1 mm at 24 h). The guard against a wrong unit is `assemble`: snow may not exceed precipitation, and the run-start
+# accumulation, step and grid are still checked.
+PRECIP_UNITS_ACCEPTED = PRECIP_UNITS | {"unknown"}
 T_UNITS = {"K"}
 GH_UNITS = {"gpm", "m"}
 # Accumulations are lossy-packed; ECMWF's (CCSDS) showed a 0.06 mm decrease in the first real run, so decreases up to
@@ -313,7 +319,7 @@ def plan_jobs(root: str, run: datetime, tokens: Tokens) -> list[Job]:
         jobs.append(Job(key, url, 0, None, check, f"{var}/{lvl}/PT{hour:03d}H", fetch=_fetch(url), decode=decode_gem))
 
     for h in PRECIP_HOURS:
-        add(("precip", h), *tokens.precip, h, expect(units=PRECIP_UNITS, step_type="accum", start_h=0, end_h=h))
+        add(("precip", h), *tokens.precip, h, expect(units=PRECIP_UNITS_ACCEPTED, step_type="accum", start_h=0, end_h=h))
         if tokens.snow:
             add(("snow", h), *tokens.snow, h, expect(units=SNOW_UNITS, step_type="accum", start_h=0, end_h=h))
     for h in PL_HOURS:

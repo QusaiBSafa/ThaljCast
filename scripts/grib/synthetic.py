@@ -50,6 +50,7 @@ def make_message(
     i_neg: bool = False,
     bits: int = 24,
     missing_where: np.ndarray | None = None,
+    unnamed_parameter: bool = False,
 ) -> bytes:
     """One GRIB2 message. `values` has shape (nj, ni) in scan order (first row = first latitude of the grid)."""
     import eccodes as ec
@@ -61,6 +62,9 @@ def make_message(
             ec.codes_set(h, "paramId", param_id)
         if short_name is not None:
             ec.codes_set(h, "shortName", short_name)
+        if unnamed_parameter:  # a local-use parameter that ecCodes cannot name: paramId 0, shortName and units "unknown"
+            for key, value in (("discipline", 0), ("parameterCategory", 1), ("parameterNumber", 254)):
+                ec.codes_set(h, key, value)
         if levtype == "pl":
             ec.codes_set(h, "typeOfLevel", "isobaricInhPa")
             ec.codes_set(h, "level", level)

@@ -49,7 +49,8 @@ def build_gem_tree(
     var_precip: str = "SynthPrecipAccum",
     var_snow: str = "SynthSnowfallWE",
     decoys: tuple[str, ...] = ("SynthPrecipRate", "SynthSnowDepth", "SynthConvPrecip"),
-    precip_units_param: int = 228228,  # kg m**-2, accumulated
+    precip_units_param: int | None = 228228,  # kg m**-2, accumulated; None = leave the sample default
+    precip_unnamed: bool = False,
     snow_scale: float = 0.4,
     precip_start: int = 0,
     precip_fn=gem_precip_mm,
@@ -76,7 +77,7 @@ def build_gem_tree(
 
         if h in hours or h == last_hour:
             if ("precip", h) not in drop:
-                put(var_precip, "Sfc", make_message(param_id=precip_units_param, step_type="accum", start=precip_start, end=h, values=grid_field(precip_fn(h), grid), grid=grid))
+                put(var_precip, "Sfc", make_message(param_id=precip_units_param, unnamed_parameter=precip_unnamed, step_type="accum", start=precip_start, end=h, values=grid_field(precip_fn(h), grid), grid=grid))
             if snow and ("snow", h) not in drop:
                 put(var_snow, "Sfc", make_message(param_id=228144, step_type="accum", start=0, end=h, values=grid_field(lambda la, lo, h=h: precip_fn(h)(la, lo) * snow_scale, grid), grid=grid))
             for d in decoys:

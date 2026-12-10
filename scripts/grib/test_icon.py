@@ -21,7 +21,7 @@ from synthetic_nwp import build_icon_tree, icon_cells, icon_precip_mm, listing_h
 RUN = datetime(2026, 12, 8, 0, tzinfo=timezone.utc)
 NOW = datetime(2026, 12, 8, 9, 0, tzinfo=timezone.utc)
 AVAIL = datetime(2026, 12, 8, 4, 10, tzinfo=timezone.utc)
-ROOT = "https://opendata.invalid/weather/nwp/icon/grib"
+ROOT = "https://opendata.invalid/weather/nwp/v1/m/icon"
 LA, LO = np.meshgrid(target_lats(), target_lons(), indexing="ij")
 
 

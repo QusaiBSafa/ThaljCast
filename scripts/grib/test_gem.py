@@ -243,3 +243,14 @@ def test_plain_accumulation_wins_over_its_period_variants(small):
     build_gem_tree(RUN, ROOT, [3, 6], [3, 6], last_hour=6, var_precip="SynthTotalPrecip", http=other)
     with pytest.raises(DataError, match="ambiguous precip"):
         find(other)
+
+
+def test_precipitation_with_unnamed_units_is_accepted_but_snow_may_not_exceed_it(small):
+    """The real Precip-Accum decodes with shortName/units "unknown" (paramId 0); SYNTHETIC reproduction."""
+    http = tree(precip_unnamed=True)
+    data = gem.fetch_run(http, find(http), workers=2)
+    assert data.vars["precip_acc"].unit == "mm"
+    # the guard that replaces the unit check: snow larger than total precipitation is rejected
+    http2 = tree(precip_unnamed=True, snow_scale=3.0)  # snow three times the precipitation: the unit guess would be wrong
+    with pytest.raises(DataError, match="snow_acc exceeds precip_acc"):
+        gem.fetch_run(http2, find(http2), workers=2)

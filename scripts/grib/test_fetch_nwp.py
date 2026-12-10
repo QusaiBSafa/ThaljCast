@@ -23,7 +23,7 @@ ECMWF_ROOT = "https://example.invalid/ecmwf"
 ROOTS = [("test", ECMWF_ROOT)]
 GEM_ROOT = "https://dd.weather.gc.ca/20261208/WXO-DD/model_gdps/15km"
 GEM_HPFX = "https://hpfx.collab.science.gc.ca/20261208/WXO-DD/model_gdps/15km"
-ICON_ROOT = "https://opendata.dwd.de/weather/nwp/icon/grib"
+ICON_ROOT = "https://opendata.dwd.de/weather/nwp/v1/m/icon"
 
 
 @pytest.fixture
