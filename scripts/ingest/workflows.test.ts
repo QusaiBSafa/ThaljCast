@@ -59,7 +59,7 @@ describe("ingest-grib-preview.yml (preview)", () => {
   });
 
   it("publishes from the preview environment with a prefix, and never uses the prod environment", () => {
-    expect(jobBlock(yaml, "publish")).toMatch(/^ {4}environment: preview$/m);
+    expect(jobBlock(yaml, "publish")).toMatch(/^ {4}environment: prev$/m);
     expect(yaml).not.toMatch(/environment: prod\b/);
     expect(yaml).toMatch(/^ {6}BLOB_PREFIX: preview\/grib\/$/m);
     expect(yaml).toMatch(/--source grib/);

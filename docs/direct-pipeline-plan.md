@@ -309,7 +309,7 @@ Out of scope for Stage 1: changing `main`, production env vars or secrets, the c
 |---|---|---|
 | GFS snow derivation differs from Open-Meteo's (method not documented) | GFS snow layer and city outlooks change visibly | Compare CPOFP vs CSNOW variants in T8; the terrain-adjusted default layer depends only on precip + frzlvl, which should match well |
 | Preview job writes or deletes production objects | Broken live site | Separate store (Option A) + guards T1, T0 |
-| A branch-only workflow cannot be dispatched; `prod` env may block the branch | Cannot run Stage 1 | `push` trigger with a trigger file; `preview` environment |
+| A branch-only workflow cannot be dispatched; `prod` env may block the branch | Cannot run Stage 1 | `push` trigger with a trigger file; `prev` environment |
 | Field names/units differ from inventories read here (0.25° inventory unread; 50r1 changes) | Wrong or missing data | `--probe` run first; strict unit and accumulation checks in Python; fail closed (previous run stays live) |
 | Download volume/time larger than estimated | Slow runs, minutes if repo goes private | Measure; 0p50 for d08-15; smarter poll schedule; `curl -I` early exit |
 | GFSv17 (late 2027) changes paths and removes averaged categorical fields | Pipeline breaks on upgrade day | Paths in one config table; do not depend on averaged CSNOW; watch NWS SCNs |

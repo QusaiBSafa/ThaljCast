@@ -1,7 +1,7 @@
 name: ingest-grib-preview
 
 # Preview of the direct GRIB pipeline (docs/direct-pipeline-plan.md). It publishes ONLY to the preview Blob store
-# under preview/grib/, with the "preview" environment's own token. It never touches the production manifest.
+# under preview/grib/, with the "prev" environment's own token. It never touches the production manifest.
 #
 # Start it by editing .github/grib-preview-trigger and pushing to feat/direct-grib-pipeline. "Run workflow"
 # (workflow_dispatch) only works once a workflow of this name also exists on the default branch.
@@ -121,7 +121,7 @@ jobs:
     timeout-minutes: 45
     # Preview environment: its own Blob token (preview store) and MANIFEST_URL variable. Deployment branch rule
     # on that environment: feat/direct-grib-pipeline only.
-    environment: preview
+    environment: prev
     env:
       BLOB_PREFIX: preview/grib/
     steps:
