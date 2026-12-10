@@ -229,8 +229,23 @@ def probe_ecmwf(http: HttpLike, roots: list[tuple[str, str]], now: datetime, onl
     return rep
 
 
+REPORT_ORDER = ["gfs", "ecmwf", "gem", "icon"]
+
+
 def save_report(out: Path, reports: dict[str, Report]) -> None:
+    """Writes report-<model>.txt per model, report.txt (all models seen so far, in a fixed order) and result.json
+    (merged with earlier calls, so the required and the optional models can be probed in separate steps)."""
     d = out / "probe"
     d.mkdir(parents=True, exist_ok=True)
-    (d / "report.txt").write_text("\n".join(line for r in reports.values() for line in r.lines) + "\n")
-    (d / "result.json").write_text(json.dumps({m: r.ok for m, r in reports.items()}, indent=1) + "\n")
+    for m, r in reports.items():
+        (d / f"report-{m}.txt").write_text("\n".join(r.lines) + "\n")
+    names = sorted((p.stem.removeprefix("report-") for p in d.glob("report-*.txt")), key=lambda m: REPORT_ORDER.index(m) if m in REPORT_ORDER else 99)
+    (d / "report.txt").write_text("\n".join(line for m in names for line in (d / f"report-{m}.txt").read_text().splitlines()) + "\n")
+    prev: dict = {}
+    if (d / "result.json").exists():
+        try:
+            prev = json.loads((d / "result.json").read_text())
+        except ValueError:
+            prev = {}
+    prev.update({m: r.ok for m, r in reports.items()})
+    (d / "result.json").write_text(json.dumps(prev, indent=1) + "\n")

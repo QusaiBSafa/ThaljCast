@@ -100,7 +100,7 @@ def test_bad_arguments_exit_2(small, tmp_path):
     assert run_main(tmp_path, "--run", "2026120806") == 2
     assert run_main(tmp_path, "--run", "yesterday") == 2
     assert run_main(tmp_path, "--skip-if-not-newer", "soon") == 2
-    assert run_main(tmp_path, "--skip-if-not-newer", "icon=2026-12-08T00:00Z") == 2
+    assert run_main(tmp_path, "--skip-if-not-newer", "nam=2026-12-08T00:00Z") == 2
 
 
 def test_probe_reports_and_writes_no_run_files(small, tmp_path, capsys):

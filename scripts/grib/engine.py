@@ -159,6 +159,9 @@ class RunData:
     decoded: dict[str, str] = field(default_factory=dict)  # one decoded-message summary per variable
     notes: dict = field(default_factory=dict)  # model-specific counters and ranges
     stats: dict = field(default_factory=dict)
+    # Map layers the model can show. A model without a native snowfall field (possible for GEM/ICON) is ["rain"]: no
+    # snow_acc is written and the app hides the model from the snow layer. GFS/ECMWF always have both.
+    layers: list[str] = field(default_factory=lambda: ["snow", "rain"])
 
 
 def check_accumulation(name: str, hours: list[int], acc: np.ndarray, tolerance: float = 0.05) -> np.ndarray:

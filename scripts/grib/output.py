@@ -4,10 +4,10 @@
 <out>/<model>/<YYYYMMDDHH>/fields.f32  little-endian float32 arrays, each NY*NX values (row 0 = north edge,
                                        west to east), NaN = missing, concatenated in meta order
 
-meta.json: {format:1, model, run:"2026-12-08T00:00Z", availableAt, fetchedAt, source, grid:{lat0,lon0,dlat,dlon,ny,nx},
+meta.json: {format:1, model, run:"2026-12-08T00:00Z", availableAt, fetchedAt, source, layers:["snow","rain"], grid:{lat0,lon0,dlat,dlon,ny,nx},
   vars:{ "<name>":{unit, hours:[native forecast hours]} }, offsets:{ "<name>/<hour>": byte offset in fields.f32 },
   notes, decoded, stats, log}
-Variables: precip_acc, snow_acc (mm of water, accumulated from run start), t<hPa> (degC), gh<hPa> (m), hgt0c (GFS only,
+Variables: precip_acc, snow_acc (mm of water, accumulated from run start; snow_acc is absent when `layers` has no "snow"), t<hPa> (degC), gh<hPa> (m), hgt0c (GFS only,
 for comparison). The directory is written under a temporary name and renamed when complete, so a reader never sees
 a half-written run.
 """
@@ -58,6 +58,7 @@ def write_run(out: Path, data: RunData, now: datetime | None = None) -> Path:
         "availableAt": fmt_run(data.available_at),
         "fetchedAt": (now or datetime.now(timezone.utc)).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "source": data.source,
+        "layers": data.layers,
         "grid": GRID_META,
         "vars": {n: {"unit": v.unit, "hours": v.hours} for n, v in data.vars.items()},
         "offsets": offsets,
