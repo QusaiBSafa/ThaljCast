@@ -7,5 +7,5 @@
 #                    Blob store under preview/grib/ (never production).
 #
 # Optional: run: YYYYMMDDHH (00 or 12) pins the run (use the production run to compare), force: true re-publishes a
-# run that is already published. Last touched for: second publish attempt (ECMWF falls back to its own server).
+# run that is already published. Last touched for: third publish attempt (ECMWF packing-noise tolerance).
 publish: true

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -18,6 +20,9 @@ class HttpLike(Protocol):  # what net.Http provides; tests pass a fake
     def head(self, url: str): ...
     def get_text(self, url: str) -> str: ...
     def get_range(self, url: str, offset: int, length: int | None) -> bytes: ...
+
+
+LOG = logging.getLogger("engine")
 
 
 class DataError(PipelineError):
@@ -160,6 +165,8 @@ def check_accumulation(name: str, hours: list[int], acc: np.ndarray, tolerance: 
                 "(not monotonic; the field is not an accumulation from run start as assumed)"
             )
         small = diff < 0
+        if worst < 0:
+            LOG.info("%s: clamped %d cells whose accumulation decreased (worst %.3f) at hour %d", name, int(np.count_nonzero(small)), -worst, h)
         cur[small] = prev[small]  # keeps the accumulation non-decreasing
         out[i] = cur
         prev = np.where(np.isfinite(cur), cur, prev)

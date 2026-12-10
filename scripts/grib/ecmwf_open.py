@@ -33,6 +33,9 @@ PRESSURE_LEVELS_HPA = [1000, 925, 850, 700]  # same as scripts/ingest/freezing.t
 
 # ecCodes `units` as expected for these parameters (ASSUMED; mismatches are errors and the probe prints the real ones).
 TP_UNITS = {"m"}
+# tp and sf are lossy-packed (CCSDS); the first real run showed a 0.061 mm decrease between two steps of one cell, which is
+# packing noise. Decreases up to this size (mm) are clamped to 0, larger ones fail the run. (GFS keeps the stricter default.)
+ACC_TOLERANCE_MM = 0.25
 SF_UNITS = {"m of water equivalent", "m"}
 T_UNITS = {"K"}
 GH_UNITS = {"gpm", "m"}
@@ -151,8 +154,8 @@ def assemble(results: dict[tuple, Decoded], max_step: int = 360) -> dict[str, Va
             raise DataError(f"missing decoded {kind} for steps {missing[:5]}")
         return np.stack([results[(kind, s)].values for s in steps])
 
-    tp_mm = check_accumulation("precip_acc", steps, stack("tp") * np.float32(1000.0))
-    sf_mm = check_accumulation("snow_acc", steps, stack("sf") * np.float32(1000.0))
+    tp_mm = check_accumulation("precip_acc", steps, stack("tp") * np.float32(1000.0), ACC_TOLERANCE_MM)
+    sf_mm = check_accumulation("snow_acc", steps, stack("sf") * np.float32(1000.0), ACC_TOLERANCE_MM)
     require_finite("precip_acc", tp_mm)
     out: dict[str, VarData] = {"precip_acc": VarData("mm", steps, tp_mm), "snow_acc": VarData("mm", steps, sf_mm)}
     for lev in PRESSURE_LEVELS_HPA:

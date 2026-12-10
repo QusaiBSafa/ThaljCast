@@ -130,3 +130,20 @@ def test_a_failing_server_is_a_fetch_failure_but_bad_data_is_not():
     with pytest.raises(DataError) as exc2:
         ecmwf_open.fetch_run(bad, "a", ROOT, RUN, AVAIL, workers=2, max_step=12)
     assert not ecmwf_open.is_fetch_failure(exc2.value)
+
+
+def test_accumulation_noise_is_clamped_up_to_the_ecmwf_tolerance_and_larger_drops_fail():
+    from engine import check_accumulation
+
+    base = np.zeros((3, NY, NX))
+    base[0] = 1.0
+    base[1] = 1.0 - 0.061  # the decrease seen in the first real run (packing noise)
+    base[2] = 1.5
+    out = check_accumulation("precip_acc", [3, 6, 9], base, ecmwf_open.ACC_TOLERANCE_MM)
+    assert out[1].min() == pytest.approx(1.0) and out[2].min() == pytest.approx(1.5)
+    base[1] = 1.0 - 0.4  # a real drop is not noise
+    with pytest.raises(DataError, match="decreases"):
+        check_accumulation("precip_acc", [3, 6, 9], base, ecmwf_open.ACC_TOLERANCE_MM)
+    base[1] = 1.0 - 0.061
+    with pytest.raises(DataError, match="decreases"):
+        check_accumulation("precip_acc", [3, 6, 9], base)  # the strict default (GFS) still rejects it
