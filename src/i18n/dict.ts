@@ -12,6 +12,16 @@ const en = {
   "layer.rain": "Rain",
   "model.ecmwf": "ECMWF",
   "model.gfs": "GFS",
+  "model.icon": "ICON",
+  "model.gem": "GEM",
+  "model.ecmwf.long": "European model ECMWF",
+  "model.gfs.long": "American model GFS",
+  "model.icon.long": "German model DWD ICON",
+  "model.gem.long": "Canadian model GEM",
+  "model.pick": "Choose model",
+  "model.ends": "{model} forecast ends on {date}",
+  "model.rainOnly": "Rain only",
+  "model.noSnow": "No snowfall data from this model",
   "mode.step": "This step",
   "mode.total": "Total",
   "search.placeholder": "Search a place…",
@@ -95,6 +105,10 @@ const en = {
   "attrib.noaa.direct":
     "GFS: derived from NOAA/NCEP Global Forecast System data (public domain, CC0). Snowfall and freezing level are ThaljCast estimates, not original NOAA products. NOAA does not endorse ThaljCast.",
   "attrib.openmeteo.popup": "Point forecasts in the popup: Open-Meteo (CC BY 4.0).",
+  "attrib.dwd.direct":
+    "ICON: data basis: Deutscher Wetterdienst (DWD), gridded data reproduced graphically and averaged over individual values. ThaljCast has modified the data: regridded to 0.25°, summed into 3- and 6-hour steps, snow converted to cm, freezing level derived. DWD does not endorse ThaljCast.",
+  "attrib.eccc.direct":
+    "GEM: Data Source: Environment and Climate Change Canada. Contains information licensed under the Data Server End-use Licence of Environment and Climate Change Canada. Modified by ThaljCast (interpolated to 0.25°, summed into steps, freezing level derived). ECCC does not endorse ThaljCast.",
 } as const;
 
 export type DictKey = keyof typeof en;
@@ -106,6 +120,16 @@ const ar: Record<DictKey, string> = {
   "layer.rain": "مطر",
   "model.ecmwf": "ECMWF",
   "model.gfs": "GFS",
+  "model.icon": "ICON",
+  "model.gem": "GEM",
+  "model.ecmwf.long": "النموذج الأوروبي ECMWF",
+  "model.gfs.long": "النموذج الأمريكي GFS",
+  "model.icon.long": "النموذج الألماني ICON (DWD)",
+  "model.gem.long": "النموذج الكندي GEM",
+  "model.pick": "اختر النموذج",
+  "model.ends": "تنتهي توقعات {model} في {date}",
+  "model.rainOnly": "مطر فقط",
+  "model.noSnow": "لا يوفّر هذا النموذج بيانات للثلج",
   "mode.step": "هذه الفترة",
   "mode.total": "المجموع",
   "search.placeholder": "ابحث عن مكان…",
@@ -189,6 +213,10 @@ const ar: Record<DictKey, string> = {
   "attrib.noaa.direct":
     "GFS: مشتق من بيانات النظام العالمي للتنبؤ (GFS) التابع للإدارة الوطنية للمحيطات والغلاف الجوي/المراكز الوطنية للتنبؤ البيئي (NOAA/NCEP) (ملكية عامة، CC0). كمية الثلج ومستوى التجمّد تقديرات من ثلج كاست وليست منتجات أصلية من NOAA. ولا تؤيّد NOAA موقع ثلج كاست.",
   "attrib.openmeteo.popup": "التوقعات النقطية في النافذة المنبثقة عند النقر على الخريطة: Open-Meteo (CC BY 4.0).",
+  "attrib.dwd.direct":
+    "ICON: أساس البيانات: هيئة الأرصاد الجوية الألمانية (Deutscher Wetterdienst، DWD)، بيانات شبكية معروضة بيانيًا ومحسوبة بمتوسط القيم المفردة. أجرى ثلج كاست تعديلات على البيانات: إعادة توزيعها على شبكة 0.25° وجمعها في فترات مدتها 3 و6 ساعات وتحويل الثلج إلى سنتيمترات واشتقاق مستوى التجمّد. ولا تؤيّد DWD موقع ثلج كاست.",
+  "attrib.eccc.direct":
+    "GEM: مصدر البيانات: وزارة البيئة وتغيّر المناخ الكندية (Environment and Climate Change Canada). يتضمّن معلومات مرخّصة بموجب ترخيص الاستخدام النهائي لخادم بيانات الوزارة. عدّلها ثلج كاست (استيفاء إلى شبكة 0.25° وجمعها في فترات زمنية واشتقاق مستوى التجمّد). ولا تؤيّد الوزارة موقع ثلج كاست.",
 };
 
 const dicts: Record<Lang, Record<DictKey, string>> = { en, ar };

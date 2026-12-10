@@ -238,6 +238,83 @@ button {
   line-height: 1.25;
   border-radius: 14px;
 }
+/* More than two models: two columns on wide screens (4 models = 2 rows, as tall as before) */
+.pill.multi.many {
+  display: grid;
+  grid-template-columns: repeat(2, auto);
+  column-gap: 14px;
+  justify-items: start;
+}
+/* The phone model picker; hidden where the segmented control fits */
+.model-pill {
+  display: none;
+  font-weight: 600;
+}
+.model-sheet-wrap {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: none;
+}
+.model-sheet-backdrop {
+  position: absolute;
+  inset: 0;
+  border: 0;
+  background: rgba(0, 0, 0, 0.35);
+}
+.model-sheet {
+  position: absolute;
+  inset-inline: 12px;
+  bottom: 12px;
+  padding: 12px 12px 14px;
+  max-height: 70dvh;
+  overflow: auto;
+}
+.model-sheet h2 {
+  margin: 0 4px 8px;
+  font-size: 1rem;
+}
+.model-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 52px;
+  padding: 8px 12px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: none;
+  color: var(--text);
+  text-align: start;
+}
+.model-row + .model-row {
+  margin-top: 4px;
+}
+.model-row.on {
+  background: var(--seg);
+  border-color: var(--accent);
+}
+.model-row-name {
+  display: grid;
+  gap: 1px;
+}
+.model-row-name small {
+  color: var(--muted);
+}
+.model-row-fresh {
+  color: var(--muted);
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+.model-hidden {
+  list-style: none;
+  margin: 10px 4px 0;
+  padding: 8px 0 0;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 0.8rem;
+}
 .fresh-row {
   display: inline-flex;
   align-items: center;
@@ -727,6 +804,22 @@ button {
   }
   .seg button {
     padding: 6px 10px;
+  }
+  .model-seg.many {
+    display: none;
+  }
+  .model-pill {
+    display: inline-flex;
+  }
+  .model-sheet-wrap {
+    display: block;
+  }
+  /* With more than two models the pill shows only the model on screen; the sheet lists the rest */
+  .pill.multi.many {
+    display: flex;
+  }
+  .pill.multi.many .fresh-row:not(.active) {
+    display: none;
   }
   .pill.multi span {
     max-width: none;

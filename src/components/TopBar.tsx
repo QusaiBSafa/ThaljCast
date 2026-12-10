@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { trackLanguageChange } from "@/lib/analytics";
 import { searchPlaces, type Place } from "@/data/point";
-import type { ModelId } from "@/lib/manifest";
+import { MODELS, type ModelId } from "@/lib/models";
 import { t, type Lang } from "@/i18n/dict";
 import type { Layer, Theme } from "@/overlay/palette";
 
@@ -29,7 +29,10 @@ interface Props {
   layer: Layer;
   onLayer: (l: Layer) => void;
   model: ModelId;
+  /** Every model in the manifest, in display order. */
   models: ModelId[];
+  /** Whether a model can show the active layer. The others are hidden from the picker (never estimated). */
+  supports: (m: ModelId) => boolean;
   onModel: (m: ModelId) => void;
   fresh: Freshness;
   theme: Theme;
@@ -39,9 +42,78 @@ interface Props {
   onPlace: (p: Place) => void;
 }
 
+/** Bottom sheet that lists the models (phone). One tap switches; hidden models are explained, not offered. */
+function ModelSheet({ p, shown, onClose }: { p: Props; shown: ModelId[]; onClose: () => void }) {
+  const { lang } = p;
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    ref.current?.querySelector<HTMLElement>("[aria-checked=true]")?.focus();
+  }, []);
+  const hidden = p.models.filter((m) => !shown.includes(m));
+  const move = (e: React.KeyboardEvent) => {
+    if (e.key === "Escape") return onClose();
+    const dir = e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : e.key === "ArrowUp" || e.key === "ArrowLeft" ? -1 : 0;
+    if (!dir) return;
+    e.preventDefault();
+    const rows = [...(ref.current?.querySelectorAll<HTMLElement>("[role=radio]") ?? [])];
+    const at = rows.indexOf(document.activeElement as HTMLElement);
+    rows[(at + dir + rows.length) % rows.length]?.focus();
+  };
+  return (
+    <div className="model-sheet-wrap">
+      <button className="model-sheet-backdrop" onClick={onClose} aria-label={t(lang, "about.close")} tabIndex={-1} />
+      <div className="model-sheet panel" role="dialog" aria-modal="true" aria-label={t(lang, "model.pick")} ref={ref} onKeyDown={move}>
+        <h2>{t(lang, "model.pick")}</h2>
+        <div role="radiogroup" aria-label={t(lang, "model.pick")}>
+          {shown.map((m) => {
+            const item = p.fresh.items?.find((i) => i.model === m);
+            return (
+              <button
+                key={m}
+                role="radio"
+                aria-checked={p.model === m}
+                tabIndex={p.model === m ? 0 : -1}
+                className={`model-row${p.model === m ? " on" : ""}`}
+                onClick={() => {
+                  p.onModel(m);
+                  onClose();
+                }}
+              >
+                <span className="model-row-name">
+                  <strong>{t(lang, MODELS[m].labelKey)}</strong>
+                  <small>{t(lang, MODELS[m].longKey)}</small>
+                </span>
+                {item && (
+                  <span className={`model-row-fresh fresh-row ${item.kind}`} title={item.title}>
+                    <i aria-hidden="true" />
+                    {item.text.replace(`${t(lang, MODELS[m].labelKey)} `, "")}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+        {hidden.length > 0 && (
+          <ul className="model-hidden" aria-label={t(lang, "model.noSnow")}>
+            {hidden.map((m) => (
+              <li key={m}>
+                <strong>{t(lang, MODELS[m].labelKey)}</strong> · {t(lang, "model.rainOnly")}. {t(lang, "model.noSnow")}.
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export default function TopBar(p: Props) {
   const { lang } = p;
   const [q, setQ] = useState("");
+  const [sheet, setSheet] = useState(false);
+  const shownModels = p.models.filter((m) => p.supports(m));
+  // Three or more models: phones get the picker pill instead of the segmented control (two models keep today's control)
+  const manyModels = p.models.length > 2;
   const [results, setResults] = useState<Place[] | null>(null);
   const seq = useRef(0);
 
@@ -114,17 +186,24 @@ export default function TopBar(p: Props) {
           </button>
         ))}
       </div>
-      <div className="seg" role="radiogroup" aria-label="Model">
-        {p.models.map((m) => (
-          <button key={m} role="radio" aria-checked={p.model === m} className={p.model === m ? "on" : ""} onClick={() => p.onModel(m)}>
-            {t(lang, m === "ecmwf" ? "model.ecmwf" : "model.gfs")}
+      {/* Wide screens: segmented control. Phones (CSS, 720 px): one pill that opens a sheet with the same choices. */}
+      <div className={`seg model-seg${manyModels ? " many" : ""}`} role="radiogroup" aria-label={t(lang, "model.pick")}>
+        {shownModels.map((m) => (
+          <button key={m} role="radio" aria-checked={p.model === m} className={p.model === m ? "on" : ""} onClick={() => p.onModel(m)} title={t(lang, MODELS[m].longKey)}>
+            {t(lang, MODELS[m].labelKey)}
           </button>
         ))}
       </div>
+      {manyModels ? (
+        <button className="pill model-pill" onClick={() => setSheet(true)} aria-haspopup="dialog" aria-expanded={sheet} aria-label={`${t(lang, "model.pick")}: ${t(lang, MODELS[p.model].labelKey)}`}>
+          {t(lang, MODELS[p.model].labelKey)} <span aria-hidden="true">▾</span>
+        </button>
+      ) : null}
+      {sheet && <ModelSheet p={p} shown={shownModels} onClose={() => setSheet(false)} />}
       {p.fresh.items?.length ? (
-        <button className="pill fresh multi" onClick={p.onAbout} title={t(lang, "about.info")} aria-label={p.fresh.items.map((i) => i.title).join("; ")}>
+        <button className={`pill fresh multi${p.fresh.items.length > 2 ? " many" : ""}`} onClick={p.onAbout} title={t(lang, "about.info")} aria-label={p.fresh.items.map((i) => i.title).join("; ")}>
           {p.fresh.items.map((i) => (
-            <span key={i.model} className={`fresh-row ${i.kind}`} title={i.title}>
+            <span key={i.model} className={`fresh-row ${i.kind}${i.model === p.model ? " active" : ""}`} title={i.title}>
               <i aria-hidden="true" />
               {i.text}
             </span>

@@ -6,6 +6,7 @@ import SeoContent from "@/components/SeoContent";
 import { isLang, localeTag, t, type Lang } from "@/i18n/dict";
 import { CITIES, getCity, mapLink, type City } from "@/lib/cities";
 import { getCityOutlook, type ModelOutlook } from "@/lib/cityOutlook";
+import { MODELS } from "@/lib/models";
 import { pageMetadata, SEO_COPY } from "@/lib/site";
 import { cityJsonLd } from "@/lib/structuredData";
 import styles from "../snow.module.css";
@@ -150,7 +151,7 @@ export default async function CityPage({ params }: Params) {
           {outlook.models.map((m) => {
             const total = m.days.reduce((s, d) => s + d.snowCm, 0);
             const peak = m.days.reduce((a, b) => (b.snowCm > a.snowCm ? b : a), m.days[0]);
-            const label = m.model === "ecmwf" ? "ECMWF" : "GFS";
+            const label = MODELS[m.model].shortLabel;
             return (
               <p key={m.model}>
                 {total < 0.5 ? k.summaryNone(label) : k.summarySnow(label, num(lang, total, 0), fmtDate(lang, peak.date))}

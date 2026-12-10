@@ -28,6 +28,8 @@ export default function About({ lang, onClose, demo, attribution }: { lang: Lang
             <>
               {attribution.ecmwf && <li>{t(lang, "attrib.ecmwf.direct", { year: attribution.year }).replace(/ {2,}/g, " ")}</li>}
               {attribution.noaa && <li>{t(lang, "attrib.noaa.direct")}</li>}
+              {attribution.dwd && <li>{t(lang, "attrib.dwd.direct")}</li>}
+              {attribution.eccc && <li>{t(lang, "attrib.eccc.direct")}</li>}
               <li>{t(lang, "attrib.openmeteo.popup")}</li>
             </>
           ) : (

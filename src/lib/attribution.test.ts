@@ -31,4 +31,16 @@ describe("attributionInfo", () => {
   it("tolerates a missing generatedAt", () => {
     expect(attributionInfo({ generatedAt: "", attribution: ["ecmwf"] })).toMatchObject({ mode: "direct", year: "" });
   });
+
+  it("credits DWD ICON and ECCC GEM when the manifest lists them", () => {
+    const info = attributionInfo({ ...base, attribution: ["ecmwf", "noaa", "dwd", "eccc"] });
+    expect(info).toEqual({ mode: "direct", ecmwf: true, noaa: true, year: "2026", dwd: true, eccc: true });
+    expect(mapAttribution(info)).toBe("ECMWF · NOAA GFS · DWD ICON · ECCC GEM (modified)");
+    expect(mapAttribution(attributionInfo({ ...base, attribution: ["dwd"] }))).toBe("DWD ICON (modified)");
+    expect(mapAttribution(attributionInfo({ ...base, attribution: ["eccc"] }))).toBe("ECCC GEM (modified)");
+  });
+
+  it("stays legacy when open-meteo is listed, whatever else is", () => {
+    expect(attributionInfo({ ...base, attribution: ["open-meteo", "ecmwf", "noaa", "dwd"] })).toEqual({ mode: "legacy" });
+  });
 });

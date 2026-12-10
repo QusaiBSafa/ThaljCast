@@ -55,4 +55,18 @@ describe("About credits", () => {
     expect(html).toContain("© 2026 ECMWF");
     expect(html).not.toContain("NOAA/NCEP Global Forecast System");
   });
+
+  it("credits DWD and ECCC only when the manifest lists them, with the modification and no-endorsement notes", () => {
+    const four = decode(render("en", { generatedAt: "2026-12-08T10:00:00Z", attribution: ["ecmwf", "noaa", "dwd", "eccc"] }));
+    expect(four).toContain("Deutscher Wetterdienst (DWD)");
+    expect(four).toContain("DWD does not endorse ThaljCast");
+    expect(four).toContain("Data Server End-use Licence of Environment and Climate Change Canada");
+    expect(four).toContain("ECCC does not endorse ThaljCast");
+    const two = decode(render("en", direct));
+    expect(two).not.toContain("Deutscher Wetterdienst");
+    expect(two).not.toContain("Environment and Climate Change Canada");
+    const ar = decode(render("ar", { generatedAt: "2026-12-08T10:00:00Z", attribution: ["dwd", "eccc"] }));
+    expect(ar).toContain("Deutscher Wetterdienst");
+    expect(ar).toContain("Environment and Climate Change Canada");
+  });
 });

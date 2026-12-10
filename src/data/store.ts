@@ -1,6 +1,7 @@
 import { parseTcf, type TcfFile, type TcfGrid } from "@/lib/tcf";
 import { resampleMonotone } from "@/overlay/interp";
-import type { Manifest, ManifestModel, ModelId } from "@/lib/manifest";
+import type { Manifest, ManifestModel } from "@/lib/manifest";
+import { isModelId, modelSupportsLayer, type ModelId } from "@/lib/models";
 import type { Layer } from "@/overlay/palette";
 
 export interface Step {
@@ -16,7 +17,8 @@ export interface Step {
 
 export interface StepFields {
   precip: Float32Array;
-  snow: Float32Array;
+  /** Null for a model without a native snowfall field (its manifest layers lack "snow"); never estimated. */
+  snow: Float32Array | null;
   frzlvl: Float32Array | null;
 }
 
@@ -128,25 +130,36 @@ export class ModelStore {
       return resampleMonotone(src, cg.nx, cg.ny, xs, ys, name === "frzlvl" ? NaN : 0);
     };
     const precip = get("precip");
-    const snow = get("snow");
-    if (!precip || !snow) return null;
+    const snow = this.supports("snow") ? get("snow") : null;
+    if (!precip || (!snow && this.supports("snow"))) return null;
     const f: StepFields = { precip, snow, frzlvl: get("frzlvl") };
     this.fieldCache.set(stepIdx, f);
     return f;
   }
 
-  /** The amount that fell in one step, for the chosen layer. Rain is whatever precipitation is not snow. */
+  /** Whether this model can draw a layer (manifest `layers`; absent = both). */
+  supports(layer: Layer): boolean {
+    return modelSupportsLayer(this.info, layer);
+  }
+
+  /**
+   * The amount that fell in one step, for the chosen layer. Rain is whatever precipitation is not snow; for a model
+   * with no snowfall field that is all precipitation. Null when the model does not support the layer.
+   */
   layerValues(stepIdx: number, layer: Layer): Float32Array | null {
+    if (!this.supports(layer)) return null;
     const key = `${layer}:${stepIdx}`;
     const hit = this.layerCache.get(key);
     if (hit) return hit;
     const f = this.fields(stepIdx);
     if (!f) return null;
     let v: Float32Array;
-    if (layer === "snow") v = f.snow;
+    if (layer === "snow") v = f.snow as Float32Array;
+    else if (!f.snow) v = f.precip;
     else {
+      const snow = f.snow;
       v = new Float32Array(f.precip.length);
-      for (let i = 0; i < v.length; i++) v[i] = Math.max(0, f.precip[i] - f.snow[i] / SNOW_RATIO);
+      for (let i = 0; i < v.length; i++) v[i] = Math.max(0, f.precip[i] - snow[i] / SNOW_RATIO);
     }
     this.layerCache.set(key, v);
     return v;
@@ -204,7 +217,8 @@ export class ModelStore {
 
 export function buildStores(manifest: Manifest, nowMs: number): Partial<Record<ModelId, ModelStore>> {
   const out: Partial<Record<ModelId, ModelStore>> = {};
-  for (const id of Object.keys(manifest.models) as ModelId[]) {
+  for (const id of Object.keys(manifest.models)) {
+    if (!isModelId(id)) continue; // a model this build does not know is ignored
     const m = manifest.models[id];
     if (m && m.chunks.length) out[id] = new ModelStore(id, m, !!manifest.demo, nowMs);
   }

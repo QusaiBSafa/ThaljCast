@@ -1,4 +1,4 @@
-import type { ModelId } from "@/lib/manifest";
+import { MODELS, type ModelId } from "@/lib/models";
 import { displayCountry } from "@/lib/placeNames";
 
 export interface PointBucket {
@@ -15,7 +15,6 @@ export interface PointForecast {
   snowLineM: number | null;
 }
 
-const OPEN_METEO_MODEL: Record<ModelId, string> = { ecmwf: "ecmwf_ifs025", gfs: "gfs_seamless" };
 const SNOW_RATIO = 0.7;
 
 type Hourly = Record<string, unknown>;
@@ -33,7 +32,8 @@ export function parsePoint(json: unknown, model: ModelId, nowMs: number, hours =
   const h = j.hourly;
   const times = h?.time;
   if (!h || !Array.isArray(times)) return null;
-  const om = OPEN_METEO_MODEL[model];
+  const om = MODELS[model].openMeteoModel;
+  if (!om) return null;
   const precip = series(h, "precipitation", om);
   const snowfall = series(h, "snowfall", om);
   if (!precip || !snowfall) return null;
@@ -74,7 +74,9 @@ export function parsePoint(json: unknown, model: ModelId, nowMs: number, hours =
 }
 
 export async function fetchPoint(lat: number, lng: number, model: ModelId, nowMs: number, signal?: AbortSignal): Promise<PointForecast> {
-  const om = OPEN_METEO_MODEL[model];
+  const om = MODELS[model].openMeteoModel;
+  // A model Open-Meteo does not serve under a known id (GEM): no request; the popup shows the map's own grid values.
+  if (!om) throw new Error(`no Open-Meteo model id for ${model}`);
   const url =
     "https://api.open-meteo.com/v1/forecast" +
     `?latitude=${lat.toFixed(4)}&longitude=${lng.toFixed(4)}` +

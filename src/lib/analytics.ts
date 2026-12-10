@@ -4,6 +4,8 @@
  * See docs/analytics.md.
  */
 
+import type { ModelId } from "./models";
+
 export const GA_ID = process.env.NEXT_PUBLIC_GA_ID?.trim() || "";
 
 /** localStorage key holding the visitor's analytics choice: "granted" | "denied". */
@@ -52,7 +54,7 @@ export function getAnalyticsConsent(): "granted" | "denied" | null {
 export const trackLayerSwitch = (layer: "snow" | "rain") => track("layer_switch", { layer });
 
 /** Weather model switched. */
-export const trackModelSwitch = (model: "ecmwf" | "gfs") => track("model_switch", { model });
+export const trackModelSwitch = (model: ModelId) => track("model_switch", { model });
 
 /** Total vs. per-step mode switched. */
 export const trackModeSwitch = (mode: "step" | "total") => track("mode_switch", { mode });

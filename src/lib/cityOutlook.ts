@@ -2,7 +2,7 @@ import { gunzipSync } from "node:zlib";
 import { cacheLife, cacheTag } from "next/cache";
 import { getManifest } from "./data";
 import { sampleBilinear } from "./grid";
-import type { ModelId } from "./manifest";
+import { MODEL_ORDER, modelSupportsLayer, type ModelId } from "./models";
 import { parseTcf } from "./tcf";
 
 const SNOW_RATIO = 0.7; // cm of snow per mm of water, same as src/data/store.ts
@@ -56,9 +56,10 @@ export async function getCityOutlook(lat: number, lon: number, timeZone: string)
 
   const today = localDate(Date.now(), timeZone);
   const models: ModelOutlook[] = [];
-  for (const id of ["ecmwf", "gfs"] as ModelId[]) {
+  for (const id of MODEL_ORDER) {
     const m = manifest.models[id];
     if (!m || !m.chunks.length) continue;
+    if (!modelSupportsLayer(m, "snow")) continue; // the page is about snow: a rain-only model has nothing to say
     const byDay = new Map<string, OutlookDay>();
     try {
       for (const chunk of m.chunks) {

@@ -8,7 +8,8 @@ import type { Place } from "@/data/point";
 import { buildStores } from "@/data/store";
 import { dayKey, fmtAgo, fmtDayLong } from "@/lib/format";
 import { attributionInfo, mapAttribution } from "@/lib/attribution";
-import { isManifest, type Manifest, type ModelId } from "@/lib/manifest";
+import { isManifest, type Manifest } from "@/lib/manifest";
+import { isModelId, MODEL_ORDER, MODELS, modelSupportsLayer, pickActiveModel, type ModelId } from "@/lib/models";
 import { trackAreaDrawn, trackLayerSwitch, trackModeSwitch, trackModelSwitch, trackPointOpened } from "@/lib/analytics";
 import { ringAreaKm2 } from "@/lib/grid";
 import { loadShapes, MAX_SHAPES, saveShapes, type Shape, type ShapeKind } from "@/lib/shapes";
@@ -66,7 +67,7 @@ function readBoot(): Boot {
     now: Date.now(),
     theme,
     layer: q.get("l") === "rain" ? "rain" : "snow",
-    model: q.get("m") === "gfs" ? "gfs" : "ecmwf",
+    model: ((m) => (isModelId(m) ? m : "ecmwf"))(q.get("m")),
     selMs: Number.isFinite(tms) ? tms : null,
     view: {
       lng: c.length === 2 && Number.isFinite(c[0]) && Math.abs(c[0]) <= 180 ? c[0] : DEFAULT_VIEW.lng,
@@ -167,8 +168,9 @@ function ForecastApp({ lang, initialManifest }: Props) {
 
   // ---- Data stores and chunk loading ----
   const stores = useMemo(() => (manifest ? buildStores(manifest, loadedAt) : {}), [manifest, loadedAt]);
-  const models = useMemo(() => Object.keys(stores) as ModelId[], [stores]);
-  const activeModel: ModelId = stores[model] ? model : (models[0] ?? model);
+  const models = useMemo(() => MODEL_ORDER.filter((id) => stores[id]), [stores]);
+  // `model` is the preference; a model without data for the layer on screen (no snowfall field) steps aside until the layer changes back
+  const activeModel: ModelId = pickActiveModel(model, manifest?.models ?? {}, layer);
   const store = stores[activeModel] ?? null;
 
   const loadAll = useCallback(() => {
@@ -397,14 +399,14 @@ function ForecastApp({ lang, initialManifest }: Props) {
     if (demo || !manifest) return { kind: "demo", text: t(lang, "fresh.demo") };
     const fmt = new Intl.DateTimeFormat(localeTag(lang), { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
     const items: FreshItem[] = [];
-    for (const id of ["ecmwf", "gfs"] as ModelId[]) {
+    for (const id of MODEL_ORDER) {
       const m = manifest.models[id];
       if (!m) continue;
       const availMs = Date.parse(m.availableAt);
       const age = nowMs - availMs;
       const run = `${m.run.slice(11, 13)}Z`;
       const kind = age > 18 * 3600e3 ? "red" : age > 9 * 3600e3 ? "amber" : "ok";
-      const name = t(lang, id === "ecmwf" ? "model.ecmwf" : "model.gfs");
+      const name = t(lang, MODELS[id].labelKey);
       items.push({
         model: id,
         kind,
@@ -424,6 +426,9 @@ function ForecastApp({ lang, initialManifest }: Props) {
     for (let i = stepIdx + 1; i < store.steps.length; i++) if (store.maxOf(i, layer) >= th0) return i;
     return -1;
   }, [store, ready, noneHere, stepIdx, layer, th0]);
+  // The chosen time is past this model's last step (e.g. after switching from a longer model): the map shows the last step.
+  const lastStep = store?.steps[store.steps.length - 1];
+  const pastEnd = !!lastStep && ready && selMs !== null && selMs > lastStep.ms + lastStep.stepHours * 1800e3;
   const layerWord = t(lang, layer === "snow" ? "layer.snow" : "layer.rain");
   const farDayNo = days.findIndex((d) => d.key === (step ? dayKey(step.ms) : "")) + 1;
   const otherLang = lang === "ar" ? "en" : "ar";
@@ -468,6 +473,7 @@ function ForecastApp({ lang, initialManifest }: Props) {
         onLayer={(l) => { setLayer(l); trackLayerSwitch(l); }}
         model={activeModel}
         models={models.length ? models : ["ecmwf", "gfs"]}
+        supports={(m) => modelSupportsLayer(manifest?.models[m], layer)}
         onModel={(m) => { setModel(m); trackModelSwitch(m); }}
         fresh={fresh}
         theme={theme}
@@ -488,6 +494,11 @@ function ForecastApp({ lang, initialManifest }: Props) {
           </div>
         )}
         {uncertain && step && <div className="banner far" role="note">{t(lang, "banner.far", { n: farDayNo })}</div>}
+        {pastEnd && lastStep && (
+          <div className="banner far" role="note">
+            {t(lang, "model.ends", { model: t(lang, MODELS[activeModel].labelKey), date: fmtDayLong(lang, lastStep.ms) })}
+          </div>
+        )}
         {noneHere && step && (
           <div className="banner empty" role="status">
             {nextWet >= 0 && store ? (
@@ -578,7 +589,7 @@ function ForecastApp({ lang, initialManifest }: Props) {
       {toast && <div className="toast" role="status">{toast}</div>}
       {showAbout && <About lang={lang} demo={demo} attribution={attribution} onClose={() => setShowAbout(false)} />}
       <div className="sr-only" aria-live="polite">
-        {!playing && step ? `${layerWord}, ${t(lang, activeModel === "ecmwf" ? "model.ecmwf" : "model.gfs")}, ${fmtDayLong(lang, step.ms)}` : ""}
+        {!playing && step ? `${layerWord}, ${t(lang, MODELS[activeModel].labelKey)}, ${fmtDayLong(lang, step.ms)}` : ""}
       </div>
     </div>
   );

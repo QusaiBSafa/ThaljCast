@@ -5,7 +5,7 @@ import { fetchPoint, type PointBucket, type PointForecast } from "@/data/point";
 import type { ModelStore } from "@/data/store";
 import { sampleMonotoneAt } from "@/overlay/interp";
 import { fmtNum } from "@/lib/format";
-import type { ModelId } from "@/lib/manifest";
+import type { ModelId } from "@/lib/models";
 import { t, type Lang } from "@/i18n/dict";
 import type { Layer } from "@/overlay/palette";
 import MiniChart from "./MiniChart";
