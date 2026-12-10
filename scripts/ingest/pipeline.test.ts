@@ -7,9 +7,10 @@ import { isManifest, type Manifest } from "../../src/lib/manifest";
 import { parseTcf } from "../../src/lib/tcf";
 import { CHUNKS, chunkGrid, fetchWindow } from "./build";
 import { parseArgs } from "./cli";
+import { HttpError } from "./http";
 import { gridPoints, splitBatches } from "./grid";
 import { fixtureSource, getModel, MAX_BATCH_POINTS, parseBatch, type DataSource } from "./openmeteo";
-import { runIngest, type Deps } from "./pipeline";
+import { isRunNotReady, runIngest, type Deps } from "./pipeline";
 import { dirStore, type Store } from "./store";
 
 const RUN = new Date("2026-12-07T00:00:00Z");
@@ -236,5 +237,81 @@ describe("runIngest failure handling", () => {
     ]);
     const secretLogged = [...(console.warn as unknown as { mock: { calls: unknown[][] } }).mock.calls].flat().join(" ");
     expect(secretLogged).not.toContain("s3cret");
+  }, 30_000);
+});
+
+describe("runIngest when the newest run is not available", () => {
+  const NEWEST = new Date("2026-12-07T12:00:00Z");
+  const NOT_AVAILABLE = `HTTP 400: {"error":true,"reason":"The requested model run is not available. Model: ncep_gfs013, run: 2026-12-07T12:00Z"}`;
+
+  function manifestWith(run: string): Manifest {
+    return {
+      schema: 1,
+      generatedAt: "x",
+      domain: { lat: [27.5, 37], lon: [32.5, 40] },
+      models: { gfs: { label: "GFS", source: "open-meteo", run, availableAt: run, chunks: [], previousRuns: [] } },
+      attribution: [],
+    };
+  }
+
+  /** Metadata lists the 12Z run; the batch endpoint rejects it with the real 400, or `failing` says otherwise. */
+  async function setup(published: string, rejectEarlier = false, rejection: Error = new HttpError(400, NOT_AVAILABLE)) {
+    const fixtures = await mkdtemp(join(tmpdir(), "ingest-fx-"));
+    await writeFixtures(fixtures, "gfs", 12);
+    const inner = fixtureSource(fixtures);
+    const requested: string[] = [];
+    const source: DataSource = {
+      runMeta: async () => ({ init: NEWEST, availableAt: new Date("2026-12-07T16:00:00Z") }),
+      batch: (model, run, chunk, i, w, pts) => {
+        requested.push(run.toISOString());
+        if (run.getTime() === NEWEST.getTime() || rejectEarlier) return Promise.reject(rejection);
+        return inner.batch(model, run, chunk, i, w, pts);
+      },
+    };
+    const store: Store = {
+      readManifest: async () => manifestWith(published),
+      putRunFile: vi.fn(async (p: string) => `https://b.example/${p}`),
+      putManifest: vi.fn(async () => {}),
+      deleteUrls: vi.fn(async () => {}),
+    };
+    const now = new Date("2026-12-07T22:00:00Z"); // far past the 10 minute availability delay
+    const args = parseArgs(["--dry-run", "--max-points", "12", "--model", "gfs"]);
+    return { args: { ...args, dryRun: false }, deps: { source, store, now: () => now, fetch } as Deps, store, requested };
+  }
+
+  it("recognises the Open-Meteo 400 but not other client errors", () => {
+    expect(isRunNotReady(new HttpError(400, NOT_AVAILABLE))).toBe(true);
+    expect(isRunNotReady(new HttpError(400, 'HTTP 400: {"error":true,"reason":"Cannot initialize SurfacePressureAndHeightVariable"}'))).toBe(false);
+    expect(isRunNotReady(new HttpError(429, "HTTP 429: Daily API request limit exceeded"))).toBe(false);
+    expect(isRunNotReady(new Error("gfs: only 0.0% of cells are finite"))).toBe(true);
+    expect(isRunNotReady(new Error("fetch failed"))).toBe(false);
+  });
+
+  it("exits 0 and leaves the published run live when the run before is already published", async () => {
+    const { args, deps, store, requested } = await setup("2026-12-07T00:00Z");
+    expect(await runIngest(args, {}, deps)).toBe(0);
+    expect(requested).toEqual([NEWEST.toISOString()]); // tried the newest run once, then found nothing newer
+    expect(store.putRunFile).not.toHaveBeenCalled();
+    expect(store.putManifest).not.toHaveBeenCalled();
+  }, 30_000);
+
+  it("publishes the run before it when that one is newer than the published run", async () => {
+    const { args, deps, store, requested } = await setup("2026-12-06T12:00Z");
+    expect(await runIngest(args, {}, deps)).toBe(0);
+    expect(requested).toContain("2026-12-07T00:00:00.000Z");
+    const [manifest] = (store.putManifest as unknown as { mock: { calls: [Manifest][] } }).mock.calls[0];
+    expect(manifest.models.gfs!.run).toBe("2026-12-07T00:00Z");
+  }, 30_000);
+
+  it("still exits 1 when the run before it is not available either", async () => {
+    const { args, deps, store } = await setup("2026-12-06T12:00Z", true);
+    expect(await runIngest(args, {}, deps)).toBe(1);
+    expect(store.putManifest).not.toHaveBeenCalled();
+  }, 30_000);
+
+  it("does not fall back on other errors such as a rate limit", async () => {
+    const { args, deps, requested } = await setup("2026-12-06T12:00Z", false, new HttpError(429, "HTTP 429: limit"));
+    expect(await runIngest(args, {}, deps)).toBe(1);
+    expect(requested).toEqual([NEWEST.toISOString()]);
   }, 30_000);
 });

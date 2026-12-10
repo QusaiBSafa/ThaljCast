@@ -2,6 +2,7 @@ import type { Manifest, ManifestChunk } from "../../src/lib/manifest";
 import { buildChunk, CHUNKS, chunkGrid, fetchWindow, type BuiltChunk, type ChunkDef } from "./build";
 import type { Args, Env } from "./cli";
 import { gridPoints, splitBatches } from "./grid";
+import { HttpError } from "./http";
 import { mergeManifest } from "./manifestBuild";
 import { describeResponse, getModel, MAX_BATCH_POINTS, parseBatch, type DataSource, type ModelDef, type PointHourly } from "./openmeteo";
 import { decideRun, formatRun, latestAllowedRun, parseRun, runKey, urlForRun, type RunMeta } from "./runs";
@@ -44,17 +45,27 @@ function chunkEntry(built: BuiltChunk, url: string): ManifestChunk {
   return { url, fromHour: def.fromHour, toHour: def.toHour, stepHours: def.stepHours, grid: def.gridStep, bytes: built.gz.length };
 }
 
+/**
+ * The newest run cannot be fetched yet: its data is empty ("cells are finite"), or the Single Runs API
+ * answers HTTP 400 "The requested model run is not available" (the metadata endpoint of one model
+ * domain can list a run that another domain, e.g. gfs013 for GFS, has not published or never will).
+ */
+export function isRunNotReady(err: unknown): boolean {
+  if (err instanceof HttpError) return err.status === 400 && /model run is not available/i.test(err.message);
+  return err instanceof Error && err.message.includes("cells are finite");
+}
+
 /** Everything for one model. Nothing is uploaded until every chunk is fetched, built and validated. */
 async function ingestModel(model: ModelDef, args: Args, deps: Deps, current: Manifest | null): Promise<ModelResult | null> {
   const meta = latestAllowedRun(await deps.source.runMeta(model));
   try {
     return await ingestRun(model, args, deps, current, meta);
   } catch (err) {
-    // The newest run can be listed as available before its data is in the Single Runs archive: it then
-    // comes back empty. Fall back once to the 00/12 run before it.
-    if (!(err as Error).message.includes("cells are finite")) throw err;
+    // Fall back once to the 00/12 run before it. If that one is already published this is "nothing new"
+    // (exit 0, previous run stays live); if it cannot be fetched either, the error propagates (exit 1).
+    if (!isRunNotReady(err)) throw err;
     const earlier = { init: new Date(meta.init.getTime() - 12 * 3_600_000), availableAt: new Date(meta.availableAt.getTime() - 12 * 3_600_000) };
-    console.warn(`${model.id}: run ${formatRun(meta.init)} has no data yet (${(err as Error).message}); trying ${formatRun(earlier.init)}`);
+    console.warn(`${model.id}: run ${formatRun(meta.init)} is not available yet (${(err as Error).message}); trying ${formatRun(earlier.init)}`);
     return await ingestRun(model, args, deps, current, earlier);
   }
 }

@@ -36,6 +36,8 @@ Dry runs need none of these.
 
 Exit code is 0 when everything worked or there was nothing new, 1 on any failure. A failure never touches Blob.
 
+If the newest 00/12 run is not fetchable (empty data, or HTTP 400 "The requested model run is not available" from the Single Runs API), the job warns and tries the 00/12 run before it once. When that one is already published the result is "nothing new" (exit 0, previous run stays live); when it fails too, the job exits 1.
+
 ## Notes
 
 - Request budget: 500 weighted calls per minute (documented limit 600). Weight formula is in `pacing.ts`. ECMWF requests also ask for 4 pressure levels (11 variables), so its weight is 1.1 per point; the freezing level is derived from them only where `freezing_level_height` is null.
