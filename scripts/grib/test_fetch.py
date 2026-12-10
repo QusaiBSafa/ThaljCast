@@ -138,3 +138,55 @@ def test_full_runs_with_the_real_hour_tables(tmp_path):
         for var in ("precip_acc", "snow_acc", "t1000", "t925", "t850", "t700", "gh1000", "gh925", "gh850", "gh700"):
             assert set(required) <= set(meta["vars"][var]["hours"]), (model, var)
         assert len(meta["vars"]["precip_acc"]["hours"]) == (200 if model == "gfs" else 84)
+
+
+class FailingText:
+    """Wraps a FakeHttp; GETs of text files under `bad` fail like a server that keeps answering HTTP 503."""
+
+    def __init__(self, inner, bad):
+        self.inner, self.bad, self.stats = inner, bad, None
+
+    def head(self, url):
+        return self.inner.head(url)
+
+    def get_range(self, url, offset, length):
+        return self.inner.get_range(url, offset, length)
+
+    def get_text(self, url):
+        if url.startswith(self.bad):
+            from net import FetchError
+
+            raise FetchError(f"GET {url} failed after 6 attempts (HTTP 503)")
+        return self.inner.get_text(url)
+
+
+def two_servers() -> FakeHttp:
+    h = both()
+    b = serve_ecmwf(RUN, 6, root=ROOT + "-b", avail=AVAIL)
+    h.files.update(b.files)
+    h.last_modified.update(b.last_modified)
+    return h
+
+
+def test_ecmwf_falls_back_to_the_second_server_when_the_first_keeps_failing(small, tmp_path, capsys):
+    http = FailingText(two_servers(), ROOT + "/")
+    roots = [("aws", ROOT), ("origin", ROOT + "-b")]
+    assert fetch.main(["--out", str(tmp_path), "--workers", "3", "--model", "ecmwf"], http=http, now=NOW, roots=roots) == 0
+    out = capsys.readouterr().out
+    assert "reading aws failed" in out and "trying origin" in out
+    meta = json.loads((tmp_path / "ecmwf" / "2026120800" / "meta.json").read_text())
+    assert "origin" in meta["source"]
+
+
+def test_ecmwf_fails_when_every_server_fails(small, tmp_path):
+    http = FailingText(two_servers(), "https://example.invalid/")
+    roots = [("aws", ROOT), ("origin", ROOT + "-b")]
+    assert fetch.main(["--out", str(tmp_path), "--workers", "3", "--model", "ecmwf"], http=http, now=NOW, roots=roots) != 0
+
+
+def test_probe_reports_a_warning_not_a_problem_when_the_second_server_works(small, tmp_path, capsys):
+    http = FailingText(two_servers(), ROOT + "/")
+    roots = [("aws", ROOT), ("origin", ROOT + "-b")]
+    assert fetch.main(["--out", str(tmp_path), "--workers", "3", "--probe", "--model", "ecmwf"], http=http, now=NOW, roots=roots) == 0
+    out = capsys.readouterr().out
+    assert "WARNING: reading the indexes from aws failed" in out and "PROBLEM" not in out

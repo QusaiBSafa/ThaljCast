@@ -91,6 +91,25 @@ def find_complete_run(http: HttpLike, roots: list[tuple[str, str]], now: datetim
     return None
 
 
+def roots_with_run(http: HttpLike, roots: list[tuple[str, str]], run: datetime, now: datetime, max_step: int = 360) -> list[tuple[str, str, datetime]]:
+    """[(name, root_url, available_at)] for every root that has the run's last-step .index, in order of preference."""
+    out = []
+    for name, root in roots:
+        try:
+            head = http.head(index_url(root, run, last_step(max_step)))
+        except FetchError as err:
+            LOG.warning("ecmwf %s: HEAD failed on %s: %s", run_key(run), name, err)
+            continue
+        if head.exists:
+            out.append((name, root, head.last_modified or now))
+    return out
+
+
+def is_fetch_failure(err: BaseException) -> bool:
+    """True for a network/server failure (also when wrapped in a DataError); false for bad content (units, fields)."""
+    return isinstance(err, FetchError) or isinstance(err.__cause__, FetchError)
+
+
 def _fetch_indexes(http: HttpLike, root: str, run: datetime, steps: list[int], workers: int) -> dict[int, list[EcmwfEntry]]:
     def one(step: int) -> tuple[int, list[EcmwfEntry]]:
         url = index_url(root, run, step)

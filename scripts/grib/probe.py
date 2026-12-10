@@ -162,10 +162,22 @@ def probe_ecmwf(http: HttpLike, roots: list[tuple[str, str]], now: datetime, onl
     rep.say(f"run {run:%Y-%m-%d %H}Z complete on {name} ({root}); 360h .index Last-Modified/availableAt {available:%Y-%m-%d %H:%M}Z ({(available - run).total_seconds() / 3600:.2f} h after cycle time)")
     samples = out / "probe" / "samples"
     samples.mkdir(parents=True, exist_ok=True)
-    try:
-        indexes = ecmwf_open._fetch_indexes(http, root, run, ecmwf_open.STEPS, workers)
-    except DataError as err:
-        rep.problem(str(err))
+    candidates = ecmwf_open.roots_with_run(http, roots, run, now) or [(name, root, available)]
+    indexes = None
+    for i, (cname, croot, _avail) in enumerate(candidates):
+        try:
+            indexes = ecmwf_open._fetch_indexes(http, croot, run, ecmwf_open.STEPS, workers)
+            if i:
+                rep.say(f"NOTE: the first server failed; indexes were read from {cname} instead (the real run falls back the same way)")
+            name, root = cname, croot
+            break
+        except PipelineError as err:
+            if ecmwf_open.is_fetch_failure(err) and i < len(candidates) - 1:
+                rep.say(f"WARNING: reading the indexes from {cname} failed ({err}); trying {candidates[i + 1][0]}")
+                continue
+            rep.problem(f"{cname}: {err}")
+            return rep
+    if indexes is None:
         return rep
     rep.say(f"index files read: {len(indexes)}; messages per file min/max {min(map(len, indexes.values()))}/{max(map(len, indexes.values()))}")
     bad = 0

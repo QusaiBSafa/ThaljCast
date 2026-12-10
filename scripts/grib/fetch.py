@@ -93,7 +93,20 @@ def fetch_model(model: str, http: HttpLike, now: datetime, only: datetime | None
         print(f"{model}: nothing to do, run {fmt_run(run)} is not newer than {fmt_run(skip)}")
         return "skipped"
     print(f"{model}: fetching run {fmt_run(run)} (available {fmt_run(available)})")
-    data = gfs.fetch_run(http, run, available, workers) if model == "gfs" else ecmwf_open.fetch_run(http, root_name, root, run, available, workers)
+    if model == "gfs":
+        data = gfs.fetch_run(http, run, available, workers)
+    else:
+        # The same run on the other server is a valid second source if one server keeps failing (HTTP 5xx on one file).
+        candidates = ecmwf_open.roots_with_run(http, roots, run, now) or [(root_name, root, available)]
+        data = None
+        for i, (name, url, avail) in enumerate(candidates):
+            try:
+                data = ecmwf_open.fetch_run(http, name, url, run, avail, workers)
+                break
+            except PipelineError as err:
+                if not ecmwf_open.is_fetch_failure(err) or i == len(candidates) - 1:
+                    raise
+                print(f"ecmwf: reading {name} failed ({err}); trying {candidates[i + 1][0]}")
     stats = getattr(http, "stats", None)
     data.stats = {
         "seconds": round(time.time() - t0, 1),

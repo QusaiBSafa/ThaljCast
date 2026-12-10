@@ -88,3 +88,45 @@ def test_non_monotonic_accumulation_fails_closed():
     assert json.loads(idx.splitlines()[0])["param"] == "tp"
     with pytest.raises(DataError, match="not monotonic"):
         ecmwf_open.fetch_run(http, "test", ROOT, RUN, AVAIL, workers=2, max_step=12)
+
+
+class _FailingRoot:
+    """Wraps a FakeHttp; every GET under `bad_prefix` fails like a server that keeps answering HTTP 503."""
+
+    def __init__(self, inner, bad_prefix):
+        self.inner, self.bad_prefix = inner, bad_prefix
+        self.stats = None
+
+    def head(self, url):
+        return self.inner.head(url)
+
+    def get_text(self, url):
+        if url.startswith(self.bad_prefix):
+            from net import FetchError
+
+            raise FetchError(f"GET {url} failed after 6 attempts (HTTP 503)")
+        return self.inner.get_text(url)
+
+    def get_range(self, url, offset, length):
+        return self.inner.get_range(url, offset, length)
+
+
+def test_roots_with_run_lists_every_root_that_has_the_run():
+    a = serve_ecmwf(RUN, 12, root=ROOT + "-a", avail=AVAIL)
+    b = serve_ecmwf(RUN, 12, root=ROOT + "-b", avail=AVAIL)
+    a.files.update(b.files)
+    a.last_modified.update(b.last_modified)
+    now = datetime(2026, 12, 8, 9, 0, tzinfo=timezone.utc)
+    got = ecmwf_open.roots_with_run(a, [("a", ROOT + "-a"), ("b", ROOT + "-b"), ("c", ROOT + "-c")], RUN, now, max_step=12)
+    assert [n for n, _, _ in got] == ["a", "b"]
+
+
+def test_a_failing_server_is_a_fetch_failure_but_bad_data_is_not():
+    http = _FailingRoot(serve_ecmwf(RUN, 12, root=ROOT), ROOT)
+    with pytest.raises(DataError) as exc:
+        ecmwf_open.fetch_run(http, "a", ROOT, RUN, AVAIL, workers=2, max_step=12)
+    assert ecmwf_open.is_fetch_failure(exc.value)
+    bad = serve_ecmwf(RUN, 12, root=ROOT, tp_units_bad=True)
+    with pytest.raises(DataError) as exc2:
+        ecmwf_open.fetch_run(bad, "a", ROOT, RUN, AVAIL, workers=2, max_step=12)
+    assert not ecmwf_open.is_fetch_failure(exc2.value)
