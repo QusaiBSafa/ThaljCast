@@ -181,6 +181,12 @@ def _pick(role: str, found: dict[str, set[str]], override: str | None) -> tuple[
             raise DataError(f"GEM: NAME_OVERRIDES says {role} = {override!r}, but the listing has no such VAR token (has: {sorted(found)})")
         return override, found[override]
     if len(found) > 1:
+        # MSC publishes the run accumulation as `Precip-Accum` next to period sums `Precip-Accum6h/12h/24h` (and 1h/3h at some
+        # hours), seen in the first real probe. When exactly one token is the plain name and all others are its period
+        # variants, the plain one is the accumulation from the run start.
+        plain = [t for t in found if all(o == t or re.fullmatch(re.escape(t) + r"\d+h", o) for o in found)]
+        if len(plain) == 1:
+            return plain[0], found[plain[0]]
         raise DataError(f"GEM: ambiguous {role} file names, VAR tokens {sorted(found)}; pin one in gem.NAME_OVERRIDES[{role!r}]")
     return next(iter(found.items())) if found else None
 

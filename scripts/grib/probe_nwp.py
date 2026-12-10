@@ -238,6 +238,26 @@ def probe_gem(http: HttpLike, now: datetime, only: datetime | None, out: Path, w
 # --------------------------------------------------------------------------- ICON
 
 
+def crawl_listing(http: HttpLike, url: str, depth: int, rep: Report, out: Path, indent: int = 2, limit: int = 40, fan_out: int = 6) -> None:
+    """Print the entries of `url` and, `depth` levels down, of up to `fan_out` of its sub-directories (those that look
+    like ICON/global directories first). Every listing is also saved under the probe artifact."""
+    pad = "  " * indent
+    try:
+        names = list_dir(http, url)
+    except PipelineError as err:
+        rep.say(f"{pad}{url} -> {err}")
+        return
+    shown = names[:limit]
+    rep.say(f"{pad}{url} -> {len(names)} entries: {shown}{' ...' if len(names) > limit else ''}")
+    save_text(out, "icon-crawl-" + re.sub(r"[^A-Za-z0-9]+", "_", url.split("//", 1)[-1]).strip("_")[:120] + ".txt", "\n".join(names) + "\n")
+    if depth <= 1:
+        return
+    # directories that hint at the global ICON model first, then the rest in listing order (sort is stable)
+    subdirs = sorted(dirs_only(names), key=lambda d: not re.search(r"icon|global|grib|v\d", d, re.IGNORECASE))
+    for d in subdirs[:fan_out]:
+        crawl_listing(http, f"{url.rstrip('/')}/{d.strip('/')}", depth - 1, rep, out, indent + 1, limit, fan_out)
+
+
 def probe_icon(http: HttpLike, now: datetime, only: datetime | None, out: Path, workers: int, root: str | None = None) -> Report:
     rep = Report()
     rep.say("== DWD ICON global (opendata.dwd.de) ==")
@@ -253,6 +273,10 @@ def probe_icon(http: HttpLike, now: datetime, only: datetime | None, out: Path, 
             trail = [f"root given: {root}"]
     except PipelineError as err:
         rep.problem(str(err))
+        # The old `icon/grib` path is gone after DWD's 2026 migration: look around. A bounded crawl (depth 3, at most 6
+        # sub-directories per level, so about 45 requests) of the listings, so the next run can pin the new layout.
+        rep.say("  crawling weather/nwp/ to find the new layout:")
+        crawl_listing(http, f"{icon.DWD_BASE}/weather/nwp", 3, rep, out)
         return rep
     for line in trail:
         rep.say(f"  {line}")

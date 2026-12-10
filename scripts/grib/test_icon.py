@@ -224,3 +224,21 @@ def test_a_missing_or_truncated_file_is_an_error(small):
     http.files[url] = http.files[url][:-30]  # cut bz2 stream
     with pytest.raises(DataError, match="truncated"):
         icon.fetch_run(http, got, workers=2)
+
+
+def test_probe_crawl_lists_the_new_layout_in_bounded_depth(tmp_path):
+    import probe_nwp
+    from probe import Report
+
+    base = "https://opendata.invalid/weather/nwp"
+    http = FakeHttp()
+    http.files[f"{base}/"] = listing_html(["snow4/", "v1/"])
+    http.files[f"{base}/v1/"] = listing_html(["icon-global/", "readme.txt"])
+    http.files[f"{base}/v1/icon-global/"] = listing_html(["00/", "12/"])
+    http.files[f"{base}/v1/icon-global/00/"] = listing_html(["tot_prec/"])  # beyond depth 3: must not be requested
+    http.files[f"{base}/snow4/"] = listing_html(["x/"])
+    rep = Report()
+    probe_nwp.crawl_listing(http, base, 3, rep, tmp_path)
+    text = "\n".join(rep.lines) if hasattr(rep, "lines") else str(rep.__dict__)
+    assert "v1/" in text and "icon-global/" in text and "'00/', '12/'" in text
+    assert "tot_prec" not in text

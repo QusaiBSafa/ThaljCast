@@ -230,3 +230,16 @@ def test_real_size_grid_2400_x_1201_decodes_and_interpolates():
     d = gem.decode_gem(make_message(short_name="t", grid=g, values=vals, bits=24))
     assert d.values.shape == (NY, NX) and d.nan_count == 0
     assert np.allclose(d.values, 3.0 * LA - 2.0 * LO + 400.0, atol=0.01)  # 24-bit packing of a ~1000-wide range
+
+
+def test_plain_accumulation_wins_over_its_period_variants(small):
+    """The first real probe showed Precip-Accum next to Precip-Accum6h/12h/24h (SYNTHETIC stand-in names here)."""
+    http = tree()
+    for variant in ("SynthPrecipAccum6h", "SynthPrecipAccum12h", "SynthPrecipAccum24h"):
+        build_gem_tree(RUN, ROOT, [3, 6], [3, 6], last_hour=6, var_precip=variant, http=http)
+    assert find(http).tokens.precip[0] == "SynthPrecipAccum"
+    # two unrelated plain names are still ambiguous (the existing fail-closed behaviour)
+    other = tree()
+    build_gem_tree(RUN, ROOT, [3, 6], [3, 6], last_hour=6, var_precip="SynthTotalPrecip", http=other)
+    with pytest.raises(DataError, match="ambiguous precip"):
+        find(other)
