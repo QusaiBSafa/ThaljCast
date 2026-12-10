@@ -1,5 +1,6 @@
-"""HTTP access for the fetcher: text files, HEAD, single byte ranges. Retries transient errors, fails closed
-on anything unexpected (a server that ignores `Range:` would otherwise make us download whole 500 MB files)."""
+"""HTTP access for the fetcher: text files, HEAD, single byte ranges and (for servers without index files: GEM,
+ICON) whole files with a size cap. Retries transient errors, fails closed on anything unexpected (a server that
+ignores `Range:` would otherwise make us download whole 500 MB files)."""
 
 from __future__ import annotations
 
@@ -34,6 +35,11 @@ class HeadResult:
     @property
     def exists(self) -> bool:
         return self.status == 200
+
+    @property
+    def content_length(self) -> int | None:
+        raw = {k.lower(): v for k, v in self.headers.items()}.get("content-length")
+        return int(raw) if raw and raw.isdigit() else None
 
     @property
     def last_modified(self) -> datetime | None:
@@ -150,3 +156,41 @@ class Http:
             raise FetchError(f"GET {url} bytes={offset}-{end}: got {len(body)} bytes, expected {length}")
         self.stats.add(bytes_=len(body))
         return body
+
+    def get_file(self, url: str, max_bytes: int) -> bytes:
+        """The whole file, which must come back as HTTP 200 with at most `max_bytes` bytes. A body that is shorter than
+        the announced Content-Length (a cut connection) is retried like any transient error and fails after the
+        last attempt. Used for GEM and ICON, which publish one field per file and no index."""
+        last = ""
+        for attempt in range(self.retries + 1):
+            resp = self._request("GET", url)
+            try:
+                if resp.status_code == 404:
+                    raise NotFound(f"GET {url}: HTTP 404")
+                if resp.status_code != 200:
+                    raise FetchError(f"GET {url}: HTTP {resp.status_code}, expected 200")
+                announced = resp.headers.get("Content-Length", "")
+                if announced.isdigit() and int(announced) > max_bytes:
+                    raise FetchError(f"GET {url}: Content-Length {announced} exceeds the limit of {max_bytes} bytes")
+                chunks: list[bytes] = []
+                got = 0
+                try:
+                    for part in resp.iter_content(chunk_size=1 << 20):
+                        got += len(part)
+                        if got > max_bytes:
+                            raise FetchError(f"GET {url}: more than {max_bytes} bytes received; refusing to keep reading")
+                        chunks.append(part)
+                except requests.RequestException as err:
+                    last = f"{type(err).__name__} after {got} bytes: {err}"
+                else:
+                    if announced.isdigit() and got != int(announced):
+                        last = f"truncated: {got} of {announced} bytes"
+                    else:
+                        self.stats.add(bytes_=got)
+                        return b"".join(chunks)
+            finally:
+                resp.close()
+            if attempt < self.retries:
+                self.stats.add(retries=1)
+                self.sleep(self.backoff_s * (2**attempt))
+        raise FetchError(f"GET {url} failed after {self.retries + 1} attempts ({last})")

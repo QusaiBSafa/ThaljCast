@@ -20,6 +20,7 @@ class HttpLike(Protocol):  # what net.Http provides; tests pass a fake
     def head(self, url: str): ...
     def get_text(self, url: str) -> str: ...
     def get_range(self, url: str, offset: int, length: int | None) -> bytes: ...
+    def get_file(self, url: str, max_bytes: int) -> bytes: ...
 
 
 LOG = logging.getLogger("engine")
@@ -74,12 +75,24 @@ def expect(
 
 @dataclass
 class Job:
+    """One message to download and decode. By default: a byte range of `url` (GFS, ECMWF) decoded and cropped by
+    decode.decode. GEM and ICON have no index files, so their jobs set `fetch` (whole file, plus bz2 for ICON) and
+    `decode` (decode_raw + regridding) instead."""
+
     key: tuple
     url: str
     offset: int
     length: int | None
     expect: Callable[[Decoded], None]
     idx_line: str
+    fetch: Callable[[HttpLike], bytes] | None = None
+    decode: Callable[[bytes], Decoded] | None = None
+
+    def download(self, http: HttpLike) -> bytes:
+        return self.fetch(http) if self.fetch else http.get_range(self.url, self.offset, self.length)
+
+    def decode_bytes(self, buf: bytes) -> Decoded:
+        return self.decode(buf) if self.decode else decode(buf)
 
 
 def run_jobs(
@@ -88,7 +101,8 @@ def run_jobs(
     workers: int,
     on_decoded: Callable[[Job, Decoded], None] | None = None,
 ) -> dict[tuple, Decoded]:
-    """Download byte ranges in `workers` threads, decode them one at a time in the calling thread.
+    """Download messages (byte ranges, or whole files for jobs that say so) in `workers` threads, decode them one at a
+    time in the calling thread.
 
     At most 3*workers downloaded messages wait for decoding. The first failure stops everything and raises.
     """
@@ -100,7 +114,7 @@ def run_jobs(
     def submit_next() -> None:
         job = next(it, None)
         if job is not None:
-            pending[pool.submit(http.get_range, job.url, job.offset, job.length)] = job
+            pending[pool.submit(job.download, http)] = job
 
     try:
         for _ in range(max(1, workers) * 3):
@@ -111,7 +125,7 @@ def run_jobs(
                 job = pending.pop(fut)
                 buf = fut.result()
                 try:
-                    dec = decode(buf)
+                    dec = job.decode_bytes(buf)
                     job.expect(dec)
                 except PipelineError as err:
                     raise DataError(f"{job.url} [{job.idx_line}]: {err}") from err

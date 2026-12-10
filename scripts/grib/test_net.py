@@ -34,6 +34,14 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response(404)
             self.end_headers()
             return
+        if self.path in ("/file", "/cut", "/cut-once"):
+            cut = self.path == "/cut" or (self.path == "/cut-once" and Handler.hits[self.path] == 1)
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(DATA)))
+            self.end_headers()
+            self.wfile.write(DATA[: len(DATA) // 2] if cut else DATA)
+            self.close_connection = True
+            return
         if self.path == "/text":
             self.send_response(200)
             self.end_headers()
@@ -121,3 +129,34 @@ def test_head_and_last_modified(server):
 
 def test_get_text(server):
     assert http().get_text(f"{server}/text").startswith("1:0:d=2026120800")
+
+
+def test_get_file_returns_the_whole_body_and_counts_bytes(server):
+    h = http()
+    assert h.get_file(f"{server}/file", 10_000) == DATA
+    assert h.stats.bytes == len(DATA)
+
+
+def test_get_file_refuses_a_file_over_the_size_cap_before_reading_it(server):
+    with pytest.raises(FetchError, match="exceeds the limit of 100 bytes"):
+        http().get_file(f"{server}/file", 100)
+
+
+def test_get_file_only_accepts_200_and_reports_404_as_not_found(server):
+    with pytest.raises(NotFound):
+        http().get_file(f"{server}/missing", 10_000)
+
+
+def test_get_file_retries_a_cut_connection_and_gives_up_on_a_persistent_one(server):
+    h = http()
+    assert h.get_file(f"{server}/cut-once", 10_000) == DATA
+    assert h.stats.retries == 1
+    with pytest.raises(FetchError, match="failed after 4 attempts"):
+        http().get_file(f"{server}/cut", 10_000)
+
+
+def test_head_exposes_content_length():
+    from net import HeadResult
+
+    assert HeadResult(200, {"Content-Length": "123"}).content_length == 123
+    assert HeadResult(200, {}).content_length is None

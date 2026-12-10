@@ -12,7 +12,7 @@ from datetime import datetime
 
 import numpy as np
 
-from net import HeadResult, NotFound
+from net import FetchError, HeadResult, NotFound
 
 # A small regional grid that contains the ThaljCast domain; the geometry code is generic over origin/scan order.
 REGION = dict(ni=61, nj=61, lat_first=40.0, lon_first=30.0, di=0.25, dj=0.25)
@@ -99,13 +99,17 @@ class FakeHttp:
     files: dict[str, bytes] = field(default_factory=dict)
     last_modified: dict[str, datetime] = field(default_factory=dict)
     range_requests: list[tuple[str, int, int | None]] = field(default_factory=list)
+    file_requests: list[str] = field(default_factory=list)
     stats: object | None = None
 
     def head(self, url: str) -> HeadResult:
         if url not in self.files:
             return HeadResult(404, {})
         lm = self.last_modified.get(url)
-        return HeadResult(200, {"Last-Modified": lm.strftime("%a, %d %b %Y %H:%M:%S GMT")} if lm else {})
+        headers = {"Content-Length": str(len(self.files[url]))}
+        if lm:
+            headers["Last-Modified"] = lm.strftime("%a, %d %b %Y %H:%M:%S GMT")
+        return HeadResult(200, headers)
 
     def get_text(self, url: str) -> str:
         if url not in self.files:
@@ -118,6 +122,15 @@ class FakeHttp:
         self.range_requests.append((url, offset, length))
         data = self.files[url]
         return data[offset:] if length is None else data[offset : offset + length]
+
+    def get_file(self, url: str, max_bytes: int) -> bytes:
+        if url not in self.files:
+            raise NotFound(f"GET {url}: HTTP 404")
+        self.file_requests.append(url)
+        data = self.files[url]
+        if len(data) > max_bytes:
+            raise FetchError(f"GET {url}: {len(data)} bytes exceeds the limit of {max_bytes} bytes")
+        return data
 
 
 # --------------------------------------------------------------------------- GFS-like files
