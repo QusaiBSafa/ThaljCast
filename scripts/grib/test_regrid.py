@@ -188,6 +188,7 @@ def test_grid_identity_checks():
 def test_coordinates_in_radians_or_degrees_and_nothing_else():
     assert np.allclose(coords_to_degrees(np.array([0.5]), "rad", "CLAT"), np.degrees(0.5))
     assert np.allclose(coords_to_degrees(np.array([35.0]), "degrees", "CLON"), 35.0)
+    assert np.allclose(coords_to_degrees(np.array([-89.9]), "Degree N", "CLAT"), -89.9) and np.allclose(coords_to_degrees(np.array([-180.0]), "Degree E", "CLON"), -180.0)  # DWD's own spelling
     with pytest.raises(GridError, match="expected degrees or radians"):
         coords_to_degrees(np.array([1.0]), "m", "CLAT")
     with pytest.raises(GridError, match="outside the possible range"):

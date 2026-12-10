@@ -119,7 +119,8 @@ def coords_to_degrees(values: np.ndarray, units: str | None, what: str) -> np.nd
     """CLAT/CLON values in degrees. The unit comes from the message's `units` key; radians are converted; anything
     else (or values outside the possible range) is an error rather than a guess."""
     u = (units or "").strip().lower()
-    if u in ("degrees", "degree", "deg", "degrees_north", "degrees_east", "degree_north", "degree_east", "degrees_n", "degrees_e"):
+    # "degree n" / "degree e" are what DWD's CLAT / CLON files say (VERIFIED by the probe of 2026-12-10)
+    if u in ("degrees", "degree", "deg", "degrees_north", "degrees_east", "degree_north", "degree_east", "degrees_n", "degrees_e", "degree n", "degree e"):
         out = np.asarray(values, dtype=np.float64)
     elif u in ("rad", "radian", "radians", "radian_north", "radian_east"):
         out = np.degrees(np.asarray(values, dtype=np.float64))

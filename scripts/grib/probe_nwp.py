@@ -408,7 +408,7 @@ def probe_icon(http: HttpLike, now: datetime, only: datetime | None, out: Path, 
             try:
                 fs = icon._step_files(http, icon.surface_dir(root, d, run), d)
                 if mid in fs:
-                    diag[f"{d}/{fs[mid].name}"] = fs[mid].url
+                    diag[f"{d}-{fs[mid].name}"] = fs[mid].url
             except PipelineError:
                 pass
     if diag:
