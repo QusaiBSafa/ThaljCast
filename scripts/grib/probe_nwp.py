@@ -270,26 +270,20 @@ def crawl_icon_v1(http: HttpLike, rep: Report, out: Path) -> None:
         return
     rep.say(f"  {base} -> {len(params)} parameter folders: {params}")
     save_text(out, "icon-v1-parameters.txt", "\n".join(params) + "\n")
-    wanted = [p for p in params if re.search(r"^(TOT_PREC|SNOW|RAIN|H_SNOW|W_SNOW|T|FI|PMSL|T_2M|TD_2M|HSURF|CLAT|CLON|RELHUM)", p)]
-    rep.say(f"  looking inside: {wanted}")
-    for name in wanted[:24]:
-        try:
-            runs = [n.strip("/") for n in list_dir(http, f"{base}/{name}/r")]
-        except PipelineError as err:
-            rep.say(f"    {name}/r -> {err}")
-            continue
-        if not runs:
-            rep.say(f"    {name}/r -> empty")
-            continue
-        latest = sorted(runs)[-1]
-        rep.say(f"    {name}/r -> runs {runs}")
-        try:
-            files = list_dir(http, f"{base}/{name}/r/{latest}")
-        except PipelineError as err:
-            rep.say(f"      {name}/r/{latest} -> {err}")
-            continue
-        rep.say(f"      {name}/r/{latest} -> {len(files)} entries: first {files[:6]} last {files[-3:]}")
-        save_text(out, f"icon-v1-{name}-{latest}.txt".replace(":", "-"), "\n".join(files) + "\n")
+    # Surface fields live under p/<PARAMETER>/r/<run>/s/...; the pressure-level ones (T, FI) have no r/ folder, so crawl them
+    # from their own top folder. Only the parameters the pipeline needs, each a few levels deep.
+    runs = None
+    try:
+        runs = sorted(n.strip("/") for n in list_dir(http, f"{base}/TOT_PREC/r"))
+    except PipelineError as err:
+        rep.say(f"  TOT_PREC/r -> {err}")
+    run = next((r for r in reversed(runs or []) if r.endswith("T00:00") or r.endswith("T12:00")), (runs or [None])[-1])
+    rep.say(f"  runs seen: {runs}; crawling the {run} run")
+    if run:
+        for name in ("TOT_PREC", "SNOW_GSP", "SNOW_CON"):
+            crawl_listing(http, f"{base}/{name}/r/{run}", 3, rep, out, indent=2, limit=12, fan_out=2)
+    for name in ("T", "FI"):
+        crawl_listing(http, f"{base}/{name}", 5, rep, out, indent=2, limit=12, fan_out=2)
 
 
 def probe_icon(http: HttpLike, now: datetime, only: datetime | None, out: Path, workers: int, root: str | None = None) -> Report:
