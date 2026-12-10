@@ -98,14 +98,14 @@ def test_a_failing_optional_model_does_not_stop_the_required_ones_and_exits_3(sm
     cap = capsys.readouterr()
     assert "icon: failed, nothing written" in cap.err and "FAILED icon (optional, the others are unaffected)" in cap.out
     st = status(tmp_path)
-    assert st["exit"] == 3 and st["models"]["icon"]["status"] == "failed" and "only one of snow_gsp / snow_con" in st["models"]["icon"]["error"]
+    assert st["exit"] == 3 and st["models"]["icon"]["status"] == "failed" and "only one of SNOW_GSP / SNOW_CON" in st["models"]["icon"]["error"]
 
 
 def test_optional_models_that_are_not_there_at_all_fail_softly(small, tmp_path):
     assert run_main(tmp_path, *ALL, http=world(with_gem=False, with_icon=False)) == 3
     assert (tmp_path / "gfs" / "2026120800").exists() and (tmp_path / "ecmwf" / "2026120800").exists()
     st = status(tmp_path)["models"]
-    assert "no complete GEM run" in st["gem"]["error"] and "no directory with run folders" in st["icon"]["error"]
+    assert "no complete GEM run" in st["gem"]["error"] and "no parameter folders" in st["icon"]["error"]
 
 
 def test_a_bug_in_an_optional_model_is_contained_but_a_bug_in_a_required_one_is_not(small, tmp_path, monkeypatch):
@@ -212,7 +212,7 @@ def test_probe_problems_in_optional_models_exit_3_and_leave_the_required_reports
     http = world(snow="gsp-only")
     assert run_main(tmp_path, "--probe", *ALL, http=http) == 3
     out = capsys.readouterr().out
-    assert "PROBLEM: resolve_run: ICON: only one of snow_gsp / snow_con" in out
+    assert "PROBLEM: resolve_run: ICON: only one of SNOW_GSP / SNOW_CON" in out
     res = json.loads((tmp_path / "probe" / "result.json").read_text())
     assert res["gfs"] and res["ecmwf"] and res["gem"] and not res["icon"]
     assert status(tmp_path, "probe/probe-status.json")["exit"] == 3
@@ -244,4 +244,4 @@ def test_probe_says_what_it_saw_when_the_layout_is_unrecognisable(small, tmp_pat
     out = capsys.readouterr().out
     assert "first entries (the pattern may have changed): ['MSC_NEWNAME_Precip_Sfc_PT006H.grib2', 'readme.txt']" in out
     assert "no run directory with files matching the documented GEM name pattern" in out
-    assert "no directory with run folders" in out
+    assert "no parameter folders" in out

@@ -311,81 +311,53 @@ def probe_icon(http: HttpLike, now: datetime, only: datetime | None, out: Path, 
     rep.say(f"root: {root}")
     save_text(out, "icon-root-trail.txt", "\n".join(trail) + "\n")
 
-    # 2. cycles, parameter directories, retention (every cycle folder, TOT_PREC run ids)
-    needed = [icon.DIR_PRECIP, icon.DIR_SNOW_GSP, icon.DIR_SNOW_CON, icon.DIR_T, icon.DIR_FI, icon.DIR_CLAT, icon.DIR_CLON]
-    runs_seen: dict[str, list[str]] = {}
-    for hh in ("00", "06", "12", "18"):
-        try:
-            names = list_dir(http, f"{root}/{hh}")
-        except NotFound:
-            rep.say(f"  {root}/{hh}/ -> not found")
-            continue
-        pdirs = dirs_only(names)
-        save_text(out, f"icon-{hh}-dirs.txt", "\n".join(names) + "\n")
-        rep.say(f"  {root}/{hh}/ -> {len(pdirs)} parameter directories; needed present: {[d for d in needed if d in pdirs]}; needed absent: {[d for d in needed if d not in pdirs]}")
-        if hh == "00":
-            rep.say(f"    all directories (cycle 00): {pdirs}")
-            for d in pdirs:
-                if re.search(r"snow|prec|zero|frz|freez|^tot", d, re.IGNORECASE) and d not in needed:
-                    try:
-                        sample = files_only(list_dir(http, f"{root}/{hh}/{d}"))
-                        rep.say(f"    related directory {d}/: {len(sample)} files, e.g. {sample[:2]}")
-                    except PipelineError:
-                        pass
-        if icon.DIR_PRECIP in pdirs:
-            try:
-                ids = sorted({p.run for p in (icon.parse_name(n) for n in files_only(list_dir(http, f"{root}/{hh}/{icon.DIR_PRECIP}"))) if p})
-                runs_seen[hh] = ids
-            except PipelineError as err:
-                rep.say(f"    tot_prec listing failed: {err}")
-    rep.say(f"retention: TOT_PREC run ids on the server per cycle folder: {runs_seen} (now {now:%Y-%m-%d %H:%M}Z)")
+    # 2. parameter folders and retention (run folders of TOT_PREC)
+    needed = [icon.P_PRECIP, icon.P_SNOW_GSP, icon.P_SNOW_CON, icon.P_T, icon.P_FI, icon.P_CLAT, icon.P_CLON]
+    try:
+        params = dirs_only(list_dir(http, f"{root}/p"))
+    except PipelineError as err:
+        rep.problem(f"parameter folders: {err}")
+        return rep
+    save_text(out, "icon-parameters.txt", "\n".join(params) + "\n")
+    rep.say(f"  {root}/p/ -> {len(params)} parameter folders; needed present: {[p for p in needed if p in params]}; needed absent: {[p for p in needed if p not in params]}")
+    rep.say(f"    all parameter folders: {params}")
+    related = [p for p in params if re.search(r"snow|zero|frz|freez|^TOT|^RAIN|^CAPE|HSNOW|FRESH", p, re.IGNORECASE) and p not in needed]
+    rep.say(f"    related folders (not used): {related}")
+    try:
+        runs_seen = sorted(dirs_only(list_dir(http, f"{root}/p/{icon.P_PRECIP}/r")))
+    except PipelineError as err:
+        rep.problem(f"TOT_PREC run folders: {err}")
+        return rep
+    rep.say(f"retention: TOT_PREC run ids on the server: {runs_seen} (now {now:%Y-%m-%d %H:%M}Z)")
 
-    # 3. name samples and coverage per needed parameter for the newest candidate run
+    # 3. the candidate run and the coverage of every needed field
     run = None
     for cand_run in [only] if only else icon.candidate_runs(now):
-        hh = cand_run.strftime("%H")
-        key = icon.run_key(cand_run)
-        if key not in runs_seen.get(hh, []):
-            rep.say(f"  run {key}: not in {root}/{hh}/{icon.DIR_PRECIP}/")
-            continue
-        run = cand_run
-        break
+        if icon.run_folder(cand_run) in runs_seen:
+            run = cand_run
+            break
+        rep.say(f"  run {icon.run_folder(cand_run)}: not among the TOT_PREC run folders")
     if run is None:
         rep.problem("no 00/12 UTC run found among the candidates (see retention line above)")
         return rep
-    key, hh = icon.run_key(run), run.strftime("%H")
-    rep.say(f"-- candidate run {key}")
-    try:
-        lay = icon.read_layout(http, root, hh, needed[:-2])
-    except PipelineError as err:
-        rep.problem(f"reading the layout: {err}")
-        return rep
-    for d, files in lay.files.items():
-        save_text(out, f"icon-{hh}-{d}-listing.txt", "\n".join(f.name for f in files) + "\n")
-        mine = [f for f in files if f.run == key]
-        kinds = Counter((f.kind, f.param, f.level is not None) for f in mine)
-        hours = sorted({f.hour for f in mine if f.hour is not None})
-        rep.say(f"   {d}/: {len(files)} parsed files, {len(mine)} of run {key}; kind/param/with-level {dict(kinds)}; hours {hours[:3]}..{hours[-3:]} ({len(hours)})")
-        rep.say(f"      e.g. {[f.name for f in mine[:2]]}")
-        levels = sorted({f.level for f in mine if f.level is not None})
-        if levels:
-            rep.say(f"      pressure levels listed: {levels}")
+    key = icon.run_key(run)
+    rep.say(f"-- candidate run {key} ({icon.run_folder(run)})")
     cov_problem = False
-    for label, d, param, kind, lvl, need in (
-        [("TOT_PREC", icon.DIR_PRECIP, "TOT_PREC", "single-level", None, icon.PRECIP_HOURS)]
-        + [(n.upper(), n, n.upper(), "single-level", None, icon.PRECIP_HOURS) for n in (icon.DIR_SNOW_GSP, icon.DIR_SNOW_CON) if n in lay.files]
-        + [(f"{n.upper()} {lev} hPa", n, n.upper(), "pressure-level", lev, icon.PL_HOURS) for n in (icon.DIR_T, icon.DIR_FI) for lev in icon.PRESSURE_LEVELS_HPA]
-    ):
-        have = icon._hours_of(lay.files.get(d, []), key, param, kind, lvl)
+    fields: list[tuple[str, str, list[int]]] = [(p, icon.surface_dir(root, p, run), icon.PRECIP_HOURS) for p in (icon.P_PRECIP, icon.P_SNOW_GSP, icon.P_SNOW_CON) if p in params]
+    fields += [(f"{p} {lev} hPa", icon.level_dir(root, p, lev, run), icon.PL_HOURS) for p in (icon.P_T, icon.P_FI) if p in params for lev in icon.PRESSURE_LEVELS_HPA]
+    for label, d, need in fields:
+        have = icon._step_files(http, d, label)
         miss = icon._missing(have, need)
+        hours = sorted(have)
+        rep.say(f"   {label}: {len(have)} step files, hours {hours[:3]}..{hours[-3:]}; e.g. {[have[h].name for h in hours[:2]]}")
         if miss:
             cov_problem = True
             rep.problem(f"{label}: {len(miss)} of {len(need)} needed hours missing from the listing, e.g. {miss[:6]}")
     if not cov_problem:
         rep.say("coverage: every needed parameter, level and hour is listed")
-    for n in (icon.DIR_SNOW_GSP, icon.DIR_SNOW_CON):
-        if n not in lay.param_dirs:
-            rep.say(f"NOTE: no {n}/ directory: {'ICON would be published for the rain layer only' if icon.DIR_SNOW_GSP not in lay.param_dirs and icon.DIR_SNOW_CON not in lay.param_dirs else 'ONLY ONE snow directory exists: the run would fail closed'}")
+    for n in (icon.P_SNOW_GSP, icon.P_SNOW_CON):
+        if n not in params:
+            rep.say(f"NOTE: no {n}/ folder: {'ICON would be published for the rain layer only' if icon.P_SNOW_GSP not in params and icon.P_SNOW_CON not in params else 'ONLY ONE snow folder exists: the run would fail closed'}")
 
     # 4. resolve (the same code the real run uses), delay, sizes
     try:
@@ -396,15 +368,15 @@ def probe_icon(http: HttpLike, now: datetime, only: datetime | None, out: Path, 
     if found is None:
         rep.problem(f"run {key} is not complete according to resolve_run (see coverage above)")
         return rep
-    rep.say(f"run {key} resolved; layers {found.layers}; grid files {found.clat.name} / {found.clon.name} (folder {found.grid_dir_hh})")
+    rep.say(f"run {key} resolved; layers {found.layers}; grid files {found.clat.url.removeprefix(root + '/')} / {found.clon.url.removeprefix(root + '/')}")
     rep.say(f"publication: TOT_PREC {icon.MAX_HOUR} h Last-Modified {found.available_at:%Y-%m-%d %H:%M}Z, {(found.available_at - run).total_seconds() / 3600:.2f} h after cycle time")
     decoder_box = None
 
     # 5. the native grid
     try:
-        for d, f in ((icon.DIR_CLAT, found.clat), (icon.DIR_CLON, found.clon)):
-            raw_bytes = http.get_file(found.url(d, f, found.grid_dir_hh), icon.MAX_COMPRESSED_BYTES)
-            samples.save(f.name, raw_bytes)
+        for d, f in ((icon.P_CLAT, found.clat), (icon.P_CLON, found.clon)):
+            raw_bytes = http.get_file(f.url, icon.MAX_COMPRESSED_BYTES)
+            samples.save(f"{d}-{f.name}", raw_bytes)
             raw = decode_raw(icon.bunzip(raw_bytes) if f.compressed else raw_bytes)
             fin = raw.values[np.isfinite(raw.values)]
             rep.say(f"  grid file {d}: {summarize_raw(raw)}; min {fin.min():.5g} max {fin.max():.5g}")
@@ -419,27 +391,29 @@ def probe_icon(http: HttpLike, now: datetime, only: datetime | None, out: Path, 
         jobs = icon.plan_jobs(found, icon.make_decoder(decoder_box))
     else:
         rep.say("  (no regridder: the data messages are only inspected, not interpolated)")
-    urls = [found.url(d, f) for d, mapping in ((icon.DIR_PRECIP, found.precip), (icon.DIR_SNOW_GSP, found.snow_gsp or {}), (icon.DIR_SNOW_CON, found.snow_con or {})) for f in (mapping[h] for h in icon.PRECIP_HOURS if h in mapping)]
-    urls += [found.url(d, f) for d, per in ((icon.DIR_T, found.t), (icon.DIR_FI, found.fi)) for lev in icon.PRESSURE_LEVELS_HPA for f in (per[lev][h] for h in icon.PL_HOURS)]
+    urls = [f.url for mapping in (found.precip, found.snow_gsp or {}, found.snow_con or {}) for f in (mapping[h] for h in icon.PRECIP_HOURS if h in mapping)]
+    urls += [f.url for per in (found.t, found.fi) for lev in icon.PRESSURE_LEVELS_HPA for f in (per[lev][h] for h in icon.PL_HOURS)]
     report_sizes(rep, "full run", head_all(http, urls, workers))
 
-    # 6. decode one message per field type (real jobs), plus candidates and HZEROCL as diagnostics
+    # 6. decode one message per field type (real jobs), plus related folders as diagnostics
     mid = max(h for h in icon.PL_HOURS if h <= 24)
     rep.say(f"-- one message per field at hour {mid} (the identity checks the real run applies)")
     planned = {j.key: j for j in jobs}
     for k in [("precip", mid), ("snow_gsp", mid), ("snow_con", mid), ("t850", mid), ("fi850", mid)]:
         if k in planned:
-            try_job(rep, http, f"{k[0]} {mid} h", planned[k], samples, planned[k].idx_line.removesuffix(".bz2"))
+            try_job(rep, http, f"{k[0]} {mid} h", planned[k], samples, planned[k].idx_line.replace("/", "-").removesuffix(".bz2"))
     diag = {}
-    for d in ("hzerocl", "snowlmt"):
-        if d in lay.param_dirs:
+    for d in ("HZEROCL", "H_SNOW", "HSNOW_MAX"):
+        if d in params:
             try:
-                fs = [p for p in (icon.parse_name(n) for n in files_only(list_dir(http, f"{root}/{hh}/{d}"))) if p and p.run == key and p.hour == mid]
-                if fs:
-                    diag[fs[0].name] = f"{root}/{hh}/{d}/{fs[0].name}"
+                fs = icon._step_files(http, icon.surface_dir(root, d, run), d)
+                if mid in fs:
+                    diag[f"{d}/{fs[mid].name}"] = fs[mid].url
             except PipelineError:
                 pass
     if diag:
         rep.say("-- diagnostic fields (not used by the pipeline)")
         scan_candidates(rep, http, diag, samples)
     return rep
+
+

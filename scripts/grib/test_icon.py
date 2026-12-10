@@ -1,5 +1,5 @@
-"""ICON path on SYNTHETIC files (random cell centres, bz2, directory listings) served from memory. File and directory names in the
-synthetic tree follow the pre-migration pattern from the investigation notes (ASSUMED); the code under test works from listings."""
+"""ICON path on SYNTHETIC files (random cell centres, directory listings) served from memory. Directory and file NAMES follow the
+layout that the probe of 2026-12-10 listed on opendata.dwd.de (p/<PARAM>/r/<run>/s/PT<hhh>H00M.grib2); the file contents are synthetic."""
 
 import bz2
 from datetime import datetime, timezone
@@ -46,16 +46,14 @@ def test_hour_tables_match_the_investigation():
     assert set(icon.PL_HOURS) <= set(icon.PRECIP_HOURS)
 
 
-def test_name_parser_handles_single_pressure_level_and_time_invariant_files():
-    p = icon.parse_name("icon_global_icosahedral_single-level_2026120800_006_TOT_PREC.grib2.bz2")
-    assert (p.kind, p.run, p.hour, p.level, p.param, p.compressed) == ("single-level", "2026120800", 6, None, "TOT_PREC", True)
-    p = icon.parse_name("icon_global_icosahedral_pressure-level_2026120800_024_850_T.grib2.bz2")
-    assert (p.kind, p.hour, p.level, p.param) == ("pressure-level", 24, 850, "T")
-    p = icon.parse_name("icon_global_icosahedral_single-level_2026120800_000_T_2M.grib2")
-    assert (p.hour, p.level, p.param, p.compressed) == (0, None, "T_2M", False)
-    p = icon.parse_name("icon_global_icosahedral_time-invariant_2026120800_CLAT.grib2.bz2")
-    assert (p.kind, p.hour, p.param) == ("time-invariant", None, "CLAT")
-    assert icon.parse_name("icon_global_icosahedral_single-level_2026120800_006_TOT_PREC.nc") is None
+def test_step_name_parser():
+    assert icon.parse_step("PT006H00M.grib2") == (6, False)
+    assert icon.parse_step("PT180H00M.grib2.bz2") == (180, True)
+    assert icon.parse_step("PT006H30M.grib2") is None  # not a whole hour
+    assert icon.parse_step("PT006H00M.nc") is None
+    assert icon.parse_step("icon_global_icosahedral_single-level_2026120800_006_TOT_PREC.grib2.bz2") is None  # the old names are gone
+    assert icon.run_folder(RUN) == "2026-12-08T00:00" and icon.surface_dir(ROOT, "TOT_PREC", RUN) == f"{ROOT}/p/TOT_PREC/r/2026-12-08T00:00/s"
+    assert icon.level_dir(ROOT, "T", 850, RUN) == f"{ROOT}/p/T/lvt1/100/lv1/85000/r/2026-12-08T00:00/s"
 
 
 def test_bunzip_rejects_truncated_oversized_damaged_and_trailing_data():
@@ -75,28 +73,24 @@ def test_bunzip_rejects_truncated_oversized_damaged_and_trailing_data():
 # --------------------------------------------------------------------------- discovery
 
 
-def test_discover_root_known_path_and_the_fallback_crawl_of_weather_nwp():
-    http = FakeHttp()
-    http.files[f"{ROOT}/"] = listing_html(["00/", "06/", "12/", "18/"])
+def test_discover_root_finds_the_parameter_folders_or_says_what_it_saw():
+    http = tree()
     root, trail = icon.discover_root(http, base="https://opendata.invalid")
-    assert root == ROOT and "4 entries" in trail[0]
-    # the known path is gone; weather/nwp/ lists an icon directory whose subdirectory holds the run folders
-    moved = FakeHttp()
-    moved.files["https://opendata.invalid/weather/nwp/"] = listing_html(["icon/", "icon-eu/", "icon-d2/"])
-    moved.files["https://opendata.invalid/weather/nwp/icon/"] = listing_html(["00/", "12/", "readme.txt"])  # no grib/ level any more
-    root, trail = icon.discover_root(moved, base="https://opendata.invalid")
-    assert root == "https://opendata.invalid/weather/nwp/icon" and any("weather/nwp/ ->" in t for t in trail)
-    nowhere = FakeHttp()
-    nowhere.files["https://opendata.invalid/weather/nwp/"] = listing_html(["icon-eu/", "cosmo/"])
-    with pytest.raises(DataError, match="no directory with run folders"):
-        icon.discover_root(nowhere, base="https://opendata.invalid")
+    assert root == ROOT and "entries" in trail[0]
+    gone = FakeHttp()
+    with pytest.raises(DataError, match=r"(?s)no parameter folders \(p/TOT_PREC/\) found.*not found"):
+        icon.discover_root(gone, base="https://opendata.invalid")
+    wrong = FakeHttp()
+    wrong.files[f"{ROOT}/p/"] = listing_html(["T_2M/", "PMSL/"])
+    with pytest.raises(DataError, match="no parameter folders"):
+        icon.discover_root(wrong, base="https://opendata.invalid")
 
 
 def test_find_complete_run_from_the_listings(small):
     http = tree()
     got = find(http)
     assert got.run == RUN and got.available_at == AVAIL and got.layers == ["snow", "rain"]
-    assert sorted(got.precip) == [3, 6] and sorted(got.t[850]) == [3, 6] and got.clat.param == "CLAT"
+    assert sorted(got.precip) == [3, 6] and sorted(got.t[850]) == [3, 6] and got.clat.label == "CLAT" and got.clat.name == "PT000H00M.grib2"
     assert find(http, only=RUN).run == RUN
 
 
@@ -106,17 +100,21 @@ def test_incomplete_runs_are_skipped_and_a_pinned_incomplete_run_is_not_returned
     older = datetime(2026, 12, 7, 12, tzinfo=timezone.utc)
     http = build_icon_tree(older, ROOT, hours=[3, 6], pl_hours=[3, 6], last_hour=6, avail=AVAIL)
     assert find(http).run == older  # a newer run missing, an older complete one is used
-    assert find(FakeHttp()) is None
+    with pytest.raises(DataError, match="layout has changed again"):
+        find(FakeHttp())
 
 
-def test_missing_parameter_directory_and_half_a_snowfall_fail_closed(small):
+def test_missing_parameter_folder_missing_level_and_half_a_snowfall_fail_closed(small):
     http = tree()
-    del http.files[f"{ROOT}/00/"]
-    http.files[f"{ROOT}/00/"] = listing_html(["tot_prec/", "t/"])  # no fi/
-    with pytest.raises(DataError, match="parameter directory 'fi' is not in"):
+    http.files[f"{ROOT}/p/"] = listing_html(["TOT_PREC/", "T/", "CLAT/", "CLON/", "SNOW_GSP/", "SNOW_CON/"])  # no FI/
+    with pytest.raises(DataError, match="parameter folder 'FI' is not in"):
         find(http)
-    with pytest.raises(DataError, match="only one of snow_gsp / snow_con"):
+    with pytest.raises(DataError, match="only one of SNOW_GSP / SNOW_CON"):
         find(tree(snow="gsp-only"))
+    http = tree()
+    http.files[f"{ROOT}/p/T/lvt1/100/lv1/"] = listing_html(["100000/", "92500/", "70000/"])  # no 85000 Pa
+    with pytest.raises(DataError, match="T has no 85000 Pa level"):
+        find(http)
 
 
 def test_no_snow_parameters_means_rain_layer_only(small):
@@ -124,17 +122,16 @@ def test_no_snow_parameters_means_rain_layer_only(small):
     assert got.layers == ["rain"] and got.snow_gsp is None and "rain layer only" in got.notes[0]
 
 
-def test_missing_grid_files_fail_closed_and_the_grid_may_come_from_another_cycle(small):
+def test_missing_grid_files_fail_closed_and_the_grid_may_come_from_another_run(small):
     http = tree()
-    for d in ("clat", "clon"):
-        del http.files[f"{ROOT}/00/{d}/"]
-    with pytest.raises(DataError, match="no CLAT/CLON grid files"):
+    for p in ("CLAT", "CLON"):
+        del http.files[f"{ROOT}/p/{p}/r/2026-12-08T00:00/s/"]
+    with pytest.raises(DataError, match="no CLAT grid file found"):
         find(http)
-    other = tree(grid_hh="12")  # grid files live under the 12 UTC folder only
-    for d in ("clat", "clon"):
-        assert f"{ROOT}/12/{d}/" in other.files
+    older = datetime(2026, 12, 7, 12, tzinfo=timezone.utc)
+    other = tree(grid_run=older)  # grid files live in the folder of an older run only
     got = find(other)
-    assert got.grid_dir_hh == "12"
+    assert "2026-12-07T12:00" in got.clat.url and "2026-12-07T12:00" in got.clon.url
     data = icon.fetch_run(other, got, workers=3)
     assert data.vars["precip_acc"].data.shape == (2, NY, NX)
 
@@ -158,8 +155,8 @@ def test_fetch_run_values_units_regridding_and_layers(small):
     assert set(data.decoded) >= {"precip", "snow_gsp", "snow_con", "t1000", "fi700"} and http.range_requests == []
 
 
-def test_uncompressed_files_work_too(small):
-    http = tree(compress=False)
+def test_bz2_files_work_too(small):
+    http = tree(compress=True)
     data = icon.fetch_run(http, find(http), workers=2)
     assert data.vars["precip_acc"].data.shape == (2, NY, NX)
 
@@ -198,9 +195,9 @@ def test_grid_uuid_or_cell_count_mismatch_fails_closed(small):
         icon.fetch_run(http, find(http), workers=2)
     http = tree()
     got = find(http)
-    url = got.url("tot_prec", got.precip[3])
+    url = got.precip[3].url
     other = icon_cells(n=29000)
-    http.files[url] = bz2.compress(make_unstructured_message(icon_precip_mm(3)(*other), param_id=228228, step_type="accum", start=0, end=3))
+    http.files[url] = make_unstructured_message(icon_precip_mm(3)(*other), param_id=228228, step_type="accum", start=0, end=3)
     with pytest.raises(PipelineError, match="29000 data points"):
         icon.fetch_run(http, got, workers=2)
 
@@ -214,13 +211,13 @@ def test_grid_files_in_unknown_units_or_a_regular_grid_fail_closed(small):
 def test_a_missing_or_truncated_file_is_an_error(small):
     http = tree()
     got = find(http)
-    url = got.url("tot_prec", got.precip[6])
+    url = got.precip[6].url
     del http.files[url]
     with pytest.raises(NotFound):
         icon.fetch_run(http, got, workers=2)
-    http = tree()
+    http = tree(compress=True)
     got = find(http)
-    url = got.url("t", got.t[850][3])
+    url = got.t[850][3].url
     http.files[url] = http.files[url][:-30]  # cut bz2 stream
     with pytest.raises(DataError, match="truncated"):
         icon.fetch_run(http, got, workers=2)

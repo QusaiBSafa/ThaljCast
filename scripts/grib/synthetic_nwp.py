@@ -158,7 +158,7 @@ def build_icon_tree(
     last_hour: int,
     avail: datetime | None = None,
     snow: str = "both",  # "both" | "none" | "gsp-only"
-    compress: bool = True,
+    compress: bool = False,
     cells: tuple[np.ndarray, np.ndarray] | None = None,
     uuid: str | None = "0123456789abcdef0123456789abcdef",
     msg_uuid: str | None = "0123456789abcdef0123456789abcdef",
@@ -167,51 +167,73 @@ def build_icon_tree(
     snow_scale: float = 0.4,
     precip_start: int = 0,
     drop: set[tuple[str, int]] | None = None,
-    grid_hh: str | None = None,
+    grid_run: datetime | None = None,
     clat_param: int = 162,  # radians in ecCodes' tables; the only angle unit that ecCodes' samples offer
+    extra_params: tuple[str, ...] = ("T_2M", "TD_2M", "PMSL"),
     http: FakeHttp | None = None,
 ) -> FakeHttp:
-    """SYNTHETIC tree: {root}/{HH}/{param}/icon_global_icosahedral_{kind}_{YYYYMMDDHH}_{FFF}[_{LEV}]_{PARAM}.grib2[.bz2] and listings."""
+    """SYNTHETIC tree in DWD's 2026 layout (VERIFIED by listing, the file CONTENT is assumed):
+    {root}/p/{PARAM}/r/{YYYY-MM-DDTHH:00}/s/PT{hhh}H00M.grib2 and {root}/p/{PARAM}/lvt1/100/lv1/{PA}/r/{run}/s/... plus listings."""
     http = http or FakeHttp()
     drop = drop or set()
     clat, clon = cells if cells is not None else icon_cells()
-    key, hh = run.strftime("%Y%m%d%H"), run.strftime("%H")
+    rf = run.strftime("%Y-%m-%dT%H:00")
     ext = ".grib2.bz2" if compress else ".grib2"
-    per_dir: dict[str, list[str]] = {}
+    listings: dict[str, list[str]] = {}  # directory url -> entries
 
-    def put(d: str, name: str, buf: bytes, at: str = hh) -> None:
-        per_dir.setdefault((at, d), []).append(name + ext)
-        url = f"{root}/{at}/{d}/{name}{ext}"
+    def add_entry(dir_url: str, name: str) -> None:
+        entries = listings.setdefault(dir_url, [])
+        if name not in entries:
+            entries.append(name)
+
+    def put_file(dir_url: str, name: str, buf: bytes) -> None:
+        url = f"{dir_url}/{name}"
         http.files[url] = bz2.compress(buf) if compress else buf
         if avail:
             http.last_modified[url] = avail
+        add_entry(dir_url, name)
 
-    def surface(param: str, h: int) -> str:
-        return f"icon_global_icosahedral_single-level_{key}_{h:03d}_{param}"
+    def register(parent_chain: list[str], leaf_dir: str) -> None:
+        """Make every directory on the way from {root}/p/ down to `leaf_dir` appear in its parent's listing."""
+        prev = f"{root}/p"
+        for part in parent_chain:
+            add_entry(prev, part + "/")
+            prev = f"{prev}/{part}"
+        assert prev == leaf_dir
 
-    def level(param: str, h: int, lev: int) -> str:
-        return f"icon_global_icosahedral_pressure-level_{key}_{h:03d}_{lev}_{param}"
+    def surface(param: str, r: datetime = run) -> str:
+        rfolder = r.strftime("%Y-%m-%dT%H:00")
+        register([param, "r", rfolder, "s"], f"{root}/p/{param}/r/{rfolder}/s")
+        return f"{root}/p/{param}/r/{rfolder}/s"
+
+    def level(param: str, lev: int) -> str:
+        chain = [param, "lvt1", "100", "lv1", str(lev * 100), "r", rf, "s"]
+        register(chain, f"{root}/p/{param}/lvt1/100/lv1/{lev * 100}/r/{rf}/s")
+        return f"{root}/p/{param}/lvt1/100/lv1/{lev * 100}/r/{rf}/s"
+
+    def step(h: int) -> str:
+        return f"PT{h:03d}H00M{ext}"
 
     grid = (clat, clon)
     for h in sorted(set(hours) | {last_hour}):
         if ("precip", h) not in drop:
-            put("tot_prec", surface("TOT_PREC", h), make_unstructured_message(precip_fn(h)(*grid), param_id=precip_units_param, step_type="accum", start=precip_start, end=h, uuid=msg_uuid))
+            put_file(surface("TOT_PREC"), step(h), make_unstructured_message(precip_fn(h)(*grid), param_id=precip_units_param, step_type="accum", start=precip_start, end=h, uuid=msg_uuid))
         if snow != "none":
-            for d, param, share in (("snow_gsp", "SNOW_GSP", 0.7), ("snow_con", "SNOW_CON", 0.3)):
-                if snow == "gsp-only" and d == "snow_con":
+            for param, share in (("SNOW_GSP", 0.7), ("SNOW_CON", 0.3)):
+                if snow == "gsp-only" and param == "SNOW_CON":
                     continue
-                put(d, surface(param, h), make_unstructured_message(precip_fn(h)(*grid) * snow_scale * share, param_id=228144, step_type="accum", start=0, end=h, uuid=msg_uuid))
+                put_file(surface(param), step(h), make_unstructured_message(precip_fn(h)(*grid) * snow_scale * share, param_id=228144, step_type="accum", start=0, end=h, uuid=msg_uuid))
     for h in sorted(set(pl_hours) | {last_hour}):
         for lev in PL_LEVELS:
-            put("t", level("T", h, lev), make_unstructured_message(gfs_temp_k(lev) - (clat - 33.0) * 0.1, param_id=130, levtype="pl", level=lev, end=h, uuid=msg_uuid))
-            put("fi", level("FI", h, lev), make_unstructured_message(np.full(clat.size, gfs_height(lev) * 9.80665), param_id=129, levtype="pl", level=lev, end=h, uuid=msg_uuid))
-    ghh = grid_hh or hh
-    put("clat", f"icon_global_icosahedral_time-invariant_{key}_CLAT", make_unstructured_message(np.radians(clat), param_id=clat_param, uuid=uuid), at=ghh)
-    put("clon", f"icon_global_icosahedral_time-invariant_{key}_CLON", make_unstructured_message(np.radians(clon), param_id=clat_param, uuid=uuid), at=ghh)
+            put_file(level("T", lev), step(h), make_unstructured_message(gfs_temp_k(lev) - (clat - 33.0) * 0.1, param_id=130, levtype="pl", level=lev, end=h, uuid=msg_uuid))
+            put_file(level("FI", lev), step(h), make_unstructured_message(np.full(clat.size, gfs_height(lev) * 9.80665), param_id=129, levtype="pl", level=lev, end=h, uuid=msg_uuid))
+    gr = grid_run or run
+    put_file(surface("CLAT", gr), step(0), make_unstructured_message(np.radians(clat), param_id=clat_param, uuid=uuid))
+    put_file(surface("CLON", gr), step(0), make_unstructured_message(np.radians(clon), param_id=clat_param, uuid=uuid))
+    for extra in extra_params:  # parameters we do not use still show up in the folder listing
+        add_entry(f"{root}/p", extra + "/")
 
-    for (at, d), names in per_dir.items():
-        http.files[f"{root}/{at}/{d}/"] = listing_html(sorted(set(names)))
-    for at in sorted({at for at, _ in per_dir}):
-        http.files[f"{root}/{at}/"] = listing_html([f"{d}/" for d in sorted({d for a, d in per_dir if a == at})])
-    http.files[f"{root}/"] = listing_html([f"{h}/" for h in ("00", "06", "12", "18")])
+    for dir_url, entries in listings.items():
+        http.files[f"{dir_url}/"] = listing_html(sorted(entries))
+    http.files[f"{root}/"] = listing_html(["p/"])
     return http
