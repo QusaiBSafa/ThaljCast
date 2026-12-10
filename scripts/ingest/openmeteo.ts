@@ -28,8 +28,17 @@ export interface ModelDef {
   fallbackDelayHours: number;
 }
 
+/** The two models the Open-Meteo API path (production) serves. ICON and GEM exist only in the direct GRIB pipeline. */
+export type OpenMeteoModelId = "ecmwf" | "gfs";
+
+/** ModelDef of a GRIB-only model: it has no Open-Meteo identity, and the Open-Meteo source refuses it. */
+function directOnlyDef(id: ModelId): ModelDef {
+  return { id, label: id, apiModel: "", metaDomain: "", pressureFallback: false, fallbackDelayHours: 0 };
+}
+
 export function getModel(id: ModelId, env: Env): ModelDef {
-  const defs: Record<ModelId, ModelDef> = {
+  if (id !== "ecmwf" && id !== "gfs") return directOnlyDef(id);
+  const defs: Record<OpenMeteoModelId, ModelDef> = {
     ecmwf: {
       id: "ecmwf",
       label: "ECMWF IFS 0.25°",
@@ -211,11 +220,16 @@ export function fixtureSource(dir: string): DataSource {
 
 /** Adapts a raw-JSON DataSource (network or recorded fixtures) to the pipeline's PointSource. */
 export function openMeteoPointSource(ds: DataSource): PointSource {
+  const only = (model: ModelDef): ModelDef => {
+    if (model.apiModel === "") throw new Error(`model ${model.id} is not available from Open-Meteo; use --source grib`);
+    return model;
+  };
   return {
     kind: "open-meteo",
-    runMeta: (model) => ds.runMeta(model),
+    runMeta: (model) => ds.runMeta(only(model)),
     label: (model) => model.label,
     async chunkPoints(model: ModelDef, run: Date, def: ChunkDef, args: Args): Promise<PointHourly[]> {
+      only(model);
       const points = gridPoints(chunkGrid(def)).slice(0, args.maxPoints);
       const batches = splitBatches(points, MAX_BATCH_POINTS);
       const out: PointHourly[] = [];

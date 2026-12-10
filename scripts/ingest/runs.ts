@@ -1,4 +1,5 @@
 import type { ModelId } from "../../src/lib/manifest";
+import { MODEL_ORDER, type LayerId } from "../../src/lib/models";
 
 /** Only 00 and 12 UTC runs reach 15 days for both models. */
 export const ALLOWED_INIT_HOURS = [0, 12];
@@ -8,6 +9,8 @@ export const MIN_AGE_AFTER_AVAILABLE_MS = 10 * 60_000;
 export interface RunMeta {
   init: Date;
   availableAt: Date;
+  /** Layers the source can provide for this run (GRIB only; absent = both). See ManifestModel.layers. */
+  layers?: LayerId[];
 }
 
 export type Decision = { fetch: true } | { fetch: false; reason: string };
@@ -40,7 +43,7 @@ export function latestAllowedRun(meta: RunMeta): RunMeta {
   if (ALLOWED_INIT_HOURS.includes(hour)) return meta;
   const back = (hour % 12) * 3_600_000 + meta.init.getUTCMinutes() * 60_000;
   const init = new Date(meta.init.getTime() - back);
-  return { init, availableAt: new Date(meta.availableAt.getTime() - back) };
+  return { ...meta, init, availableAt: new Date(meta.availableAt.getTime() - back) };
 }
 
 export function decideRun(opts: { meta: RunMeta; currentRun?: string; now: Date; force: boolean }): Decision {
@@ -72,4 +75,7 @@ export function urlForRun(knownUrl: string, knownRun: Date, targetRun: Date): st
   return knownUrl.replace(`/${runKey(knownRun)}/`, `/${runKey(targetRun)}/`);
 }
 
+/** The models the production (Open-Meteo) pipeline publishes. Unchanged by Stage 2. */
 export const ALL_MODELS: ModelId[] = ["ecmwf", "gfs"];
+/** Every model the direct GRIB pipeline can publish (--source grib): the production two plus the optional ICON and GEM. */
+export const GRIB_MODELS: ModelId[] = [...MODEL_ORDER];

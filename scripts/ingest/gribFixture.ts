@@ -3,12 +3,16 @@
  * real 0.25 degree 39x31 grid and every hour the pipeline requires. The numbers are made up (a smooth pattern with
  * rain and snow in the north); they exercise the TS code, they are not forecasts and not recorded data.
  *
- *   npx tsx scripts/ingest/gribFixture.ts <dir> [--run YYYYMMDDHH] [--model ecmwf|gfs] [--available YYYY-MM-DDTHH:MMZ]
+ *   npx tsx scripts/ingest/gribFixture.ts <dir> [--run YYYYMMDDHH] [--model ecmwf|gfs|icon|gem]... [--all]
+ *       [--rain-only <model>]... [--available YYYY-MM-DDTHH:MMZ]
+ *
+ * Default: ecmwf and gfs. --all writes all four models. --rain-only makes a model like one without a native snowfall
+ * field (no snow_acc, layers ["rain"]).
  */
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import type { ModelId } from "../../src/lib/manifest";
+import { isModelId, MODEL_ORDER, type LayerId, type ModelId } from "../../src/lib/models";
 import { PRESSURE_LEVELS_HPA } from "./freezing";
 import { makeGrid } from "./grid";
 import { nativePrecipHours, requiredLevelHours, type GribMeta } from "./gribSource";
@@ -22,6 +26,8 @@ export interface FixtureOptions {
   precipScale?: number;
   /** Drop these hours from precip_acc to make an incomplete run. */
   dropPrecipHours?: number[];
+  /** Layers the model offers (default both). ["rain"]: no snow_acc, like a model without a native snowfall field. */
+  layers?: LayerId[];
 }
 
 /** Share of the fixture's precipitation that is snow (water equivalent) north of row 20. */
@@ -45,10 +51,10 @@ export async function writeGribFixture(dir: string, opts: FixtureOptions): Promi
   const precipHours = nativePrecipHours(model).filter((h) => !(opts.dropPrecipHours ?? []).includes(h));
   const levelHours = requiredLevelHours(model);
 
-  const vars: GribMeta["vars"] = {
-    precip_acc: { unit: "mm", hours: precipHours },
-    snow_acc: { unit: "mm", hours: precipHours },
-  };
+  const layers = opts.layers ?? ["snow", "rain"];
+  const hasSnow = layers.includes("snow");
+  const vars: GribMeta["vars"] = { precip_acc: { unit: "mm", hours: precipHours } };
+  if (hasSnow) vars.snow_acc = { unit: "mm", hours: precipHours };
   for (const l of PRESSURE_LEVELS_HPA) {
     vars[`t${l}`] = { unit: "C", hours: levelHours };
     vars[`gh${l}`] = { unit: "m", hours: levelHours };
@@ -69,7 +75,7 @@ export async function writeGribFixture(dir: string, opts: FixtureOptions): Promi
   for (const h of precipHours) {
     add("precip_acc", h, (iy, ix) => fixturePrecipAcc(h, wetness(iy, ix, grid.ny, grid.nx), opts.precipScale));
     // snow water equivalent: 60% of the precipitation in the north, none south of row 20
-    add("snow_acc", h, (iy, ix) => (iy < 20 ? FIXTURE_SNOW_FRACTION : 0) * fixturePrecipAcc(h, wetness(iy, ix, grid.ny, grid.nx), opts.precipScale));
+    if (hasSnow) add("snow_acc", h, (iy, ix) => (iy < 20 ? FIXTURE_SNOW_FRACTION : 0) * fixturePrecipAcc(h, wetness(iy, ix, grid.ny, grid.nx), opts.precipScale));
   }
   for (const h of levelHours) {
     for (const l of PRESSURE_LEVELS_HPA) {
@@ -84,6 +90,7 @@ export async function writeGribFixture(dir: string, opts: FixtureOptions): Promi
     run: formatRun(run),
     availableAt: formatRun(opts.availableAt ?? new Date(run.getTime() + 6 * 3_600_000)),
     fetchedAt: "2026-12-08T00:00:00Z",
+    layers,
     source: "synthetic fixture (scripts/ingest/gribFixture.ts)",
     grid: { lat0: grid.lat0, lon0: grid.lon0, dlat: grid.dlat, dlon: grid.dlon, ny: grid.ny, nx: grid.nx },
     vars,
@@ -105,7 +112,7 @@ export async function writeGribFixture(dir: string, opts: FixtureOptions): Promi
 
 async function main(argv: string[]): Promise<void> {
   const dir = argv[0];
-  if (!dir || dir.startsWith("--")) throw new Error("usage: tsx scripts/ingest/gribFixture.ts <dir> [--run YYYYMMDDHH] [--model ecmwf|gfs] [--available ISO]");
+  if (!dir || dir.startsWith("--")) throw new Error("usage: tsx scripts/ingest/gribFixture.ts <dir> [--run YYYYMMDDHH] [--model ecmwf|gfs|icon|gem]... [--all] [--rain-only <model>]... [--available ISO]");
   const opt = (flag: string): string | undefined => {
     const i = argv.indexOf(flag);
     return i >= 0 ? argv[i + 1] : undefined;
@@ -113,11 +120,18 @@ async function main(argv: string[]): Promise<void> {
   const r = opt("--run") ?? "2026120700";
   if (!/^\d{10}$/.test(r)) throw new Error("--run must be YYYYMMDDHH");
   const run = parseRun(`${r.slice(0, 4)}-${r.slice(4, 6)}-${r.slice(6, 8)}T${r.slice(8, 10)}:00Z`);
-  const model = opt("--model");
-  const models: ModelId[] = model === "ecmwf" || model === "gfs" ? [model] : ["ecmwf", "gfs"];
+  const all = (flag: string): string[] => argv.flatMap((a, k) => (a === flag && argv[k + 1] ? [argv[k + 1]] : []));
+  const asModels = (flag: string): ModelId[] =>
+    all(flag).map((m) => {
+      if (!isModelId(m)) throw new Error(`${flag}: unknown model "${m}"`);
+      return m;
+    });
+  const chosen = asModels("--model");
+  const rainOnly = asModels("--rain-only");
+  const models: ModelId[] = argv.includes("--all") ? MODEL_ORDER : chosen.length ? chosen : ["ecmwf", "gfs"];
   const available = opt("--available");
   for (const m of models) {
-    const out = await writeGribFixture(dir, { model: m, run, availableAt: available ? parseRun(available) : undefined });
+    const out = await writeGribFixture(dir, { model: m, run, availableAt: available ? parseRun(available) : undefined, layers: rainOnly.includes(m) ? ["rain"] : undefined });
     console.log(`wrote ${out}`);
   }
 }

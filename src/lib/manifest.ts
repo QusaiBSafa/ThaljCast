@@ -3,7 +3,9 @@
  * See docs/architecture.md section 3.2.
  */
 
-export type ModelId = "ecmwf" | "gfs";
+import type { ModelId } from "./models";
+
+export type { ModelId };
 
 export interface ManifestChunk {
   /** Absolute URL (Blob) or site-relative URL (demo data) of a gzip-wrapped TCF file. */
@@ -28,6 +30,11 @@ export interface ManifestModel {
   chunks: ManifestChunk[];
   summary?: { maxSnowCm?: number; maxRainMm?: number };
   previousRuns?: string[];
+  /**
+   * Map layers this model can show. Absent = both (every Open-Meteo manifest). A model published without a native
+   * snowfall field lists ["rain"]: its chunks carry no `snow` variable and the UI hides it from the snow layer.
+   */
+  layers?: ("snow" | "rain")[];
 }
 
 export interface Manifest {

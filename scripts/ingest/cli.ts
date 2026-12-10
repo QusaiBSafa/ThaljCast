@@ -1,4 +1,5 @@
-import { ALL_MODELS } from "./runs";
+import { isModelId } from "../../src/lib/models";
+import { ALL_MODELS, GRIB_MODELS } from "./runs";
 
 export type Env = Record<string, string | undefined>;
 import type { ModelId } from "../../src/lib/manifest";
@@ -19,10 +20,11 @@ export interface Args {
 }
 
 export const USAGE =
-  "usage: npm run ingest -- [--dry-run] [--out <dir>] [--model ecmwf|gfs] [--force] [--fixture <dir>] [--max-points <n>] [--source openmeteo|grib] [--grib-dir <dir>]";
+  "usage: npm run ingest -- [--dry-run] [--out <dir>] [--model ecmwf|gfs|icon|gem]... [--force] [--fixture <dir>] [--max-points <n>] [--source openmeteo|grib] [--grib-dir <dir>]";
 
 export function parseArgs(argv: string[]): Args {
   const args: Args = { source: "openmeteo", dryRun: false, out: ".ingest-out", models: ALL_MODELS, force: false };
+  let explicitModels = false;
   const value = (i: number, flag: string): string => {
     const v = argv[i + 1];
     if (v === undefined || v.startsWith("--")) throw new Error(`${flag} needs a value\n${USAGE}`);
@@ -54,8 +56,9 @@ export function parseArgs(argv: string[]): Args {
         break;
       case "--model": {
         const m = value(i++, flag);
-        if (m !== "ecmwf" && m !== "gfs") throw new Error(`unknown model "${m}"\n${USAGE}`);
-        args.models = [m];
+        if (!isModelId(m)) throw new Error(`unknown model "${m}"\n${USAGE}`);
+        args.models = explicitModels ? [...new Set([...args.models, m])] : [m];
+        explicitModels = true;
         break;
       }
       case "--max-points": {
@@ -67,6 +70,11 @@ export function parseArgs(argv: string[]): Args {
       default:
         throw new Error(`unknown argument "${flag}"\n${USAGE}`);
     }
+  }
+  // Without --model: Open-Meteo publishes the production two; the GRIB source offers every model it finds files for.
+  if (!explicitModels && args.source === "grib") args.models = GRIB_MODELS;
+  if (args.source !== "grib" && args.models.some((m) => !ALL_MODELS.includes(m))) {
+    throw new Error(`models ${args.models.filter((m) => !ALL_MODELS.includes(m)).join(", ")} are only available from the GRIB source (--source grib)\n${USAGE}`);
   }
   if ((args.fixture || args.maxPoints) && !args.dryRun) {
     throw new Error("--fixture and --max-points produce incomplete or fake data and need --dry-run");

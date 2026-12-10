@@ -1,5 +1,6 @@
-import type { Manifest, ManifestChunk } from "../../src/lib/manifest";
-import { buildChunk, CHUNKS, type BuiltChunk, type ChunkDef } from "./build";
+import type { Manifest, ManifestChunk, ModelId } from "../../src/lib/manifest";
+import { MODELS, REQUIRED_MODELS } from "../../src/lib/models";
+import { buildChunk, chunksFor, type BuiltChunk, type ChunkDef } from "./build";
 import { assertGribIsolation, type Args, type Env } from "./cli";
 import { mergeManifest, type PublishedSource } from "./manifestBuild";
 import { getModel, type ModelDef, type PointHourly } from "./openmeteo";
@@ -74,9 +75,9 @@ async function ingestRun(model: ModelDef, args: Args, deps: Deps, current: Manif
   const run = meta.init;
   console.log(`${model.id}: ingesting run ${formatRun(run)}`);
   const built: BuiltChunk[] = [];
-  for (const def of CHUNKS) {
+  for (const def of chunksFor(model.id)) {
     const points = await deps.source.chunkPoints(model, run, def, args);
-    built.push(buildChunk(def, run, points));
+    built.push(buildChunk(def, run, points, meta.layers));
   }
   for (const b of built) b.warnings.forEach((w) => console.warn(`${model.id}: ${w}`));
 
@@ -94,6 +95,7 @@ async function ingestRun(model: ModelDef, args: Args, deps: Deps, current: Manif
       run,
       availableAt: meta.availableAt,
       chunks,
+      layers: meta.layers,
       summary: {
         maxSnowCm: Math.max(...built.map((b) => b.maxSnowCm)),
         maxRainMm: Math.max(...built.map((b) => b.maxRainMm)),
@@ -136,14 +138,22 @@ async function prune(store: Store, urls: string[]): Promise<void> {
   }
 }
 
-/** Returns the process exit code: 0 when everything succeeded or there was nothing new, 1 on any failure. */
+/** Exit code when only optional models (icon, gem) failed: everything else was published or had nothing new. */
+export const EXIT_OPTIONAL_FAILED = 3;
+
+/**
+ * Returns the process exit code: 0 when everything succeeded or there was nothing new, 1 when ecmwf or gfs failed,
+ * EXIT_OPTIONAL_FAILED (3) when only optional models failed. Every model is tried whatever happens to the others and
+ * the manifest is updated per model, so a failing optional model never blocks the required ones.
+ */
 export async function runIngest(args: Args, env: Env, deps: Deps): Promise<number> {
   assertGribIsolation(args, env);
   let manifest = await deps.store.readManifest();
   const staleUrls: string[] = [];
   let published = false;
-  let failures = 0;
-  for (const id of args.models) {
+  const failed: ModelId[] = [];
+  const ids = [...args.models].sort((a, b) => MODELS[a].order - MODELS[b].order);
+  for (const id of ids) {
     try {
       const result = await ingestModel(getModel(id, env), args, deps, manifest);
       if (result) {
@@ -152,11 +162,13 @@ export async function runIngest(args: Args, env: Env, deps: Deps): Promise<numbe
         published = true;
       }
     } catch (err) {
-      failures++;
-      console.error(`${id}: failed, previous run stays live (${(err as Error).message})`);
+      failed.push(id);
+      const optional = !REQUIRED_MODELS.includes(id);
+      console.error(`${id}: failed${optional ? " (optional model, the others are unaffected)" : ""}, previous run stays live (${(err as Error).message})`);
     }
   }
   if (published && !args.dryRun) await revalidate(env, deps.fetch);
   await prune(deps.store, staleUrls);
-  return failures > 0 ? 1 : 0;
+  if (failed.some((id) => REQUIRED_MODELS.includes(id))) return 1;
+  return failed.length > 0 ? EXIT_OPTIONAL_FAILED : 0;
 }

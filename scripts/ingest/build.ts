@@ -1,4 +1,6 @@
 import { gzipSync } from "node:zlib";
+import type { ModelId } from "../../src/lib/manifest";
+import type { LayerId } from "../../src/lib/models";
 import { encodeTcf, type TcfGrid, type TcfVarSpec } from "../../src/lib/tcf";
 import { sampleAt, sumBuckets, validHours } from "./aggregate";
 import { makeGrid } from "./grid";
@@ -19,6 +21,18 @@ export const CHUNKS: ChunkDef[] = [
   { name: "d01-07", fromHour: 0, toHour: 168, stepHours: 3, gridStep: 0.25 },
   { name: "d08-15", fromHour: 168, toHour: 360, stepHours: 6, gridStep: 0.5 },
 ];
+
+/** Where each model's forecast ends, and so how its second chunk is cut. ECMWF and GFS run to 360 h (CHUNKS as is). */
+const SECOND_CHUNK: Partial<Record<ModelId, ChunkDef>> = {
+  gem: { name: "d08-10", fromHour: 168, toHour: 240, stepHours: 6, gridStep: 0.5 },
+  icon: { name: "d08", fromHour: 168, toHour: 180, stepHours: 6, gridStep: 0.5 },
+};
+
+/** The chunks published for a model. The first is always d01-07 (0..168 h, 3 h, 0.25 degrees). */
+export function chunksFor(model: ModelId): ChunkDef[] {
+  const second = SECOND_CHUNK[model];
+  return second ? [CHUNKS[0], second] : CHUNKS;
+}
 
 export const SPECS: Record<"precip" | "snow" | "frzlvl", TcfVarSpec> = {
   precip: { name: "precip", unit: "mm", scale: 0.1, offset: 0, accum: "step" },
@@ -67,11 +81,11 @@ function forEachFinite(slices: Float32Array[], fn: (v: number) => void): void {
 
 /** Throws if the data should not be published. `coverage` < 1 relaxes the finite check for --max-points runs. */
 export function validateSlices(
-  slices: Record<"precip" | "snow", Float32Array[]>,
+  slices: { precip: Float32Array[]; snow?: Float32Array[] },
   expectedSteps: number,
   coverage: number,
 ): void {
-  for (const [name, data] of Object.entries(slices)) {
+  for (const [name, data] of Object.entries(slices) as [string, Float32Array[]][]) {
     if (data.length !== expectedSteps) throw new Error(`${name}: ${data.length} steps, expected ${expectedSteps}`);
     const fraction = finiteFraction(data);
     if (fraction < MIN_FINITE_FRACTION * coverage) {
@@ -81,17 +95,24 @@ export function validateSlices(
   forEachFinite(slices.precip, (v) => {
     if (v < 0 || v > MAX_PRECIP_PER_STEP_MM) throw new Error(`precip: value ${v} outside 0..${MAX_PRECIP_PER_STEP_MM} mm per step`);
   });
-  forEachFinite(slices.snow, (v) => {
-    if (v < 0) throw new Error(`snow: negative value ${v}`);
-  });
+  if (slices.snow) {
+    forEachFinite(slices.snow, (v) => {
+      if (v < 0) throw new Error(`snow: negative value ${v}`);
+    });
+  }
 }
 
 function emptySlices(steps: number, cells: number): Float32Array[] {
   return Array.from({ length: steps }, () => new Float32Array(cells).fill(NaN));
 }
 
-/** Aggregate hourly point data to the chunk's native steps, validate, and pack to a gzipped TCF. */
-export function buildChunk(def: ChunkDef, run: Date, points: PointHourly[]): BuiltChunk {
+/**
+ * Aggregate hourly point data to the chunk's native steps, validate, and pack to a gzipped TCF.
+ * `layers` lists what the source can provide (default both). Without "snow" the chunk has no `snow` variable at all:
+ * a model without native snowfall is never given an estimate.
+ */
+export function buildChunk(def: ChunkDef, run: Date, points: PointHourly[], layers: readonly LayerId[] = ["snow", "rain"]): BuiltChunk {
+  const withSnow = layers.includes("snow");
   const grid = chunkGrid(def);
   const cells = grid.ny * grid.nx;
   const ends = validHours(def.fromHour, def.toHour, def.stepHours);
@@ -100,22 +121,20 @@ export function buildChunk(def: ChunkDef, run: Date, points: PointHourly[]): Bui
   const frzlvl = emptySlices(ends.length, cells);
   points.forEach((p, cell) => {
     const pr = sumBuckets(p.precip, ends, def.stepHours);
-    const sn = sumBuckets(p.snow, ends, def.stepHours);
+    const sn = withSnow ? sumBuckets(p.snow, ends, def.stepHours) : null;
     const fl = sampleAt(p.frzlvl, ends);
     for (let t = 0; t < ends.length; t++) {
       precip[t][cell] = pr[t];
-      snow[t][cell] = sn[t];
+      if (sn) snow[t][cell] = sn[t];
       frzlvl[t][cell] = fl[t];
     }
   });
 
-  validateSlices({ precip, snow }, ends.length, points.length / cells);
+  validateSlices(withSnow ? { precip, snow } : { precip }, ends.length, points.length / cells);
 
   const warnings: string[] = [];
-  const vars = [
-    { spec: SPECS.precip, data: precip },
-    { spec: SPECS.snow, data: snow },
-  ];
+  const vars = [{ spec: SPECS.precip, data: precip }];
+  if (withSnow) vars.push({ spec: SPECS.snow, data: snow });
   const flFraction = finiteFraction(frzlvl);
   if (flFraction >= MIN_FINITE_FRACTION * (points.length / cells)) {
     vars.push({ spec: SPECS.frzlvl, data: frzlvl });
@@ -131,17 +150,17 @@ export function buildChunk(def: ChunkDef, run: Date, points: PointHourly[]): Bui
     times: ends.map((h) => formatRun(new Date(run.getTime() + h * 3_600_000))),
     vars,
   });
-  const { maxSnowCm, maxRainMm } = peakValues(precip, snow);
+  const { maxSnowCm, maxRainMm } = peakValues(precip, withSnow ? snow : null);
   return { def, tcf, gz: gzipSync(tcf, { level: 9 }), warnings, maxSnowCm, maxRainMm };
 }
 
 /** Largest snowfall and rainfall in any one step and cell. Rain is precipitation minus the water equivalent of snow. */
-export function peakValues(precip: Float32Array[], snow: Float32Array[]): { maxSnowCm: number; maxRainMm: number } {
+export function peakValues(precip: Float32Array[], snow: Float32Array[] | null): { maxSnowCm: number; maxRainMm: number } {
   let maxSnowCm = 0;
   let maxRainMm = 0;
   for (let t = 0; t < precip.length; t++) {
     for (let i = 0; i < precip[t].length; i++) {
-      const s = snow[t][i];
+      const s = snow ? snow[t][i] : NaN;
       const p = precip[t][i];
       if (Number.isFinite(s)) maxSnowCm = Math.max(maxSnowCm, s);
       if (Number.isFinite(p)) maxRainMm = Math.max(maxRainMm, p - (Number.isFinite(s) ? s / SNOW_CM_PER_MM : 0));

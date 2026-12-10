@@ -7,13 +7,15 @@
  *                                            offsets:{"name/hour": byte offset in fields.f32}, ... }
  *   <dir>/<model>/<YYYYMMDDHH>/fields.f32  little-endian float32, ny*nx per field, row 0 = north edge, NaN = missing
  *
- * Variables: precip_acc and snow_acc (mm of water, accumulated from run start), t<hPa> (degC), gh<hPa> (m).
+ * Variables: precip_acc and snow_acc (mm of water, accumulated from run start), t<hPa> (degC), gh<hPa> (m). A model
+ * without a native snowfall field (possible for GEM and ICON) has `layers: ["rain"]` in meta.json and no snow_acc.
  * Everything here is strict: a missing native hour, a missing variable, wrong units or a different grid is an
  * error and the run is not published (the previous run stays live).
  */
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { ModelId } from "../../src/lib/manifest";
+import type { LayerId } from "../../src/lib/models";
 import { SNOW_CM_PER_MM, type ChunkDef } from "./build";
 import type { Args } from "./cli";
 import { freezingLevel, PRESSURE_LEVELS_HPA } from "./freezing";
@@ -22,7 +24,12 @@ import { MAX_HOUR, type ModelDef, type PointHourly } from "./openmeteo";
 import type { PointSource } from "./pipeline";
 import { formatRun, parseRun, runKey, type RunMeta } from "./runs";
 
-export const GRIB_LABELS: Record<ModelId, string> = { ecmwf: "ECMWF IFS 0.25°", gfs: "GFS 0.25°" };
+export const GRIB_LABELS: Record<ModelId, string> = {
+  ecmwf: "ECMWF IFS 0.25°",
+  gfs: "GFS 0.25°",
+  icon: "DWD ICON 13 km",
+  gem: "GEM 15 km (GDPS)",
+};
 
 /** A decrease in an accumulation up to this size (mm) is rounding noise and becomes 0; a larger one is an error. */
 export const MAX_NEGATIVE_INCREMENT_MM = 0.05;
@@ -32,6 +39,8 @@ export interface GribMeta {
   model: string;
   run: string;
   availableAt: string;
+  /** Map layers the model can provide; absent = both. ["rain"]: no snow_acc in this run. */
+  layers?: string[];
   grid: { lat0: number; lon0: number; dlat: number; dlon: number; ny: number; nx: number };
   vars: Record<string, { unit: string; hours: number[] }>;
   offsets: Record<string, number>;
@@ -51,19 +60,46 @@ const range = (from: number, to: number, step: number): number[] => {
   return out;
 };
 
+/**
+ * Native schedule of each model: hours with accumulated precipitation (= the end of every native interval), hours at
+ * which pressure-level fields must be present (the chunk end hours; ECMWF: every native step), and chunk end hours the
+ * model has no native data for (frzlvl is interpolated there). Forecast ranges: GFS and ECMWF 360 h, GEM 240 h, ICON 180 h.
+ */
+interface Schedule {
+  precip: number[];
+  levels: number[];
+  interpolated: number[];
+}
+
+const SCHEDULES: Record<ModelId, Schedule> = {
+  gfs: { precip: [...range(1, 120, 1), ...range(123, MAX_HOUR, 3)], levels: [...range(3, 168, 3), ...range(174, MAX_HOUR, 6)], interpolated: [] },
+  ecmwf: { precip: [...range(3, 144, 3), ...range(150, MAX_HOUR, 6)], levels: [...range(3, 144, 3), ...range(150, MAX_HOUR, 6)], interpolated: [147, 153, 159, 165] },
+  // GEM: 3-hourly files exist to 240 h; ICON: hourly to 78 h and 3-hourly to 180 h, so every multiple of 3 exists.
+  gem: { precip: range(3, 240, 3), levels: [...range(3, 168, 3), ...range(174, 240, 6)], interpolated: [] },
+  icon: { precip: range(3, 180, 3), levels: [...range(3, 168, 3), ...range(174, 180, 6)], interpolated: [] },
+};
+
 /** Hours at which the model publishes accumulated precipitation (also the end of every native interval). */
 export function nativePrecipHours(model: ModelId): number[] {
-  return model === "gfs" ? [...range(1, 120, 1), ...range(123, MAX_HOUR, 3)] : [...range(3, 144, 3), ...range(150, MAX_HOUR, 6)];
+  return [...SCHEDULES[model].precip];
 }
 
-/** Hours at which pressure-level fields must be present (chunk end hours; ECMWF: every native step). */
+/** Hours at which pressure-level fields must be present. */
 export function requiredLevelHours(model: ModelId): number[] {
-  return model === "gfs" ? [...range(3, 168, 3), ...range(174, MAX_HOUR, 6)] : nativePrecipHours("ecmwf");
+  return [...SCHEDULES[model].levels];
 }
 
-/** Chunk end hours that ECMWF has no native data for (6-hourly after 144 h); frzlvl is interpolated there. */
+/** Chunk end hours that the model has no native data for; frzlvl is interpolated there. */
 function interpolatedLevelHours(model: ModelId): number[] {
-  return model === "ecmwf" ? [147, 153, 159, 165] : [];
+  return SCHEDULES[model].interpolated;
+}
+
+/** The layers a run offers: meta.json's `layers`, default both. Anything unreadable is an error. */
+export function runLayers(meta: Pick<GribMeta, "layers">): LayerId[] {
+  if (meta.layers === undefined) return ["snow", "rain"];
+  const ok = Array.isArray(meta.layers) && meta.layers.length > 0 && meta.layers.every((l) => l === "snow" || l === "rain");
+  if (!ok || !meta.layers.includes("rain")) throw new Error(`meta.json layers ${JSON.stringify(meta.layers)}: expected a list of "snow" and "rain" that includes "rain"`);
+  return [...new Set(meta.layers as LayerId[])];
 }
 
 // --------------------------------------------------------------------------- reading
@@ -130,7 +166,10 @@ export function validateRun(run: GribRun, model: ModelId): void {
       throw new Error(`${name}: ${missing.length} required hours missing (e.g. ${missing.slice(0, 6).join(", ")}); the run is incomplete`);
     }
   };
-  for (const name of ["precip_acc", "snow_acc"]) need(name, nativePrecipHours(model));
+  const layers = runLayers(meta);
+  need("precip_acc", nativePrecipHours(model));
+  if (layers.includes("snow")) need("snow_acc", nativePrecipHours(model));
+  else if (meta.vars.snow_acc) throw new Error('meta.json says layers ["rain"] but has snow_acc');
   const levelHours = requiredLevelHours(model);
   for (const l of PRESSURE_LEVELS_HPA) {
     need(`t${l}`, levelHours);
@@ -196,7 +235,7 @@ export function derivePoints(run: GribRun, model: ModelId, cells: number[]): Poi
     }
   };
   spread("precip_acc", "precip", 1);
-  spread("snow_acc", "snow", SNOW_CM_PER_MM);
+  if (run.meta.vars.snow_acc) spread("snow_acc", "snow", SNOW_CM_PER_MM); // absent for a rain-only model: stays NaN, never estimated
 
   const levelHours = [...new Set(requiredLevelHours(model).filter((h) => run.meta.vars.t1000?.hours.includes(h)))];
   for (const h of levelHours) {
@@ -246,7 +285,7 @@ export function gribPointSource(dir: string): PointSource {
       const init = parseRun(run.meta.run);
       const availableAt = parseRun(run.meta.availableAt);
       if (Number.isNaN(init.getTime()) || Number.isNaN(availableAt.getTime())) throw new Error(`${model.id}/${key}: unreadable run or availableAt in meta.json`);
-      return { init, availableAt };
+      return { init, availableAt, layers: runLayers(run.meta) };
     },
     async chunkPoints(model: ModelDef, run: Date, def: ChunkDef, args: Args): Promise<PointHourly[]> {
       const grib = await load(model.id, runKey(run));
