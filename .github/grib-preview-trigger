@@ -11,6 +11,6 @@
 # optional: gem icon  -> the optional models to probe and publish (default both; "optional:" with nothing = none).
 #
 # Optional: run: YYYYMMDDHH (00 or 12) pins the run (use the production run to compare), force: true re-publishes a
-# run that is already published. Last touched for: third probe (GEM precipitation units, ICON v1/m/icon crawl).
+# run that is already published. Last touched for: fourth probe (ICON v1 parameter and run folders).
 publish: false
 optional: gem icon

@@ -258,6 +258,40 @@ def crawl_listing(http: HttpLike, url: str, depth: int, rep: Report, out: Path, 
         crawl_listing(http, f"{url.rstrip('/')}/{d.strip('/')}", depth - 1, rep, out, indent + 1, limit, fan_out)
 
 
+def crawl_icon_v1(http: HttpLike, rep: Report, out: Path) -> None:
+    """DWD's 2026 layout is `weather/nwp/v1/m/icon/p/<PARAMETER>/r/<run>/...`. List every parameter folder, then look inside
+    the run folders of the parameters we need (total precipitation, snow, temperature, geopotential) so the next run can
+    pin file names. A handful of requests, not a crawl of the whole tree."""
+    base = f"{icon.DWD_BASE}/weather/nwp/v1/m/icon/p"
+    try:
+        params = [n.strip("/") for n in list_dir(http, base)]
+    except PipelineError as err:
+        rep.say(f"  {base} -> {err}")
+        return
+    rep.say(f"  {base} -> {len(params)} parameter folders: {params}")
+    save_text(out, "icon-v1-parameters.txt", "\n".join(params) + "\n")
+    wanted = [p for p in params if re.search(r"^(TOT_PREC|SNOW|RAIN|H_SNOW|W_SNOW|T|FI|PMSL|T_2M|TD_2M|HSURF|CLAT|CLON|RELHUM)", p)]
+    rep.say(f"  looking inside: {wanted}")
+    for name in wanted[:24]:
+        try:
+            runs = [n.strip("/") for n in list_dir(http, f"{base}/{name}/r")]
+        except PipelineError as err:
+            rep.say(f"    {name}/r -> {err}")
+            continue
+        if not runs:
+            rep.say(f"    {name}/r -> empty")
+            continue
+        latest = sorted(runs)[-1]
+        rep.say(f"    {name}/r -> runs {runs}")
+        try:
+            files = list_dir(http, f"{base}/{name}/r/{latest}")
+        except PipelineError as err:
+            rep.say(f"      {name}/r/{latest} -> {err}")
+            continue
+        rep.say(f"      {name}/r/{latest} -> {len(files)} entries: first {files[:6]} last {files[-3:]}")
+        save_text(out, f"icon-v1-{name}-{latest}.txt".replace(":", "-"), "\n".join(files) + "\n")
+
+
 def probe_icon(http: HttpLike, now: datetime, only: datetime | None, out: Path, workers: int, root: str | None = None) -> Report:
     rep = Report()
     rep.say("== DWD ICON global (opendata.dwd.de) ==")
@@ -276,8 +310,7 @@ def probe_icon(http: HttpLike, now: datetime, only: datetime | None, out: Path, 
         # The old `icon/grib` path is gone after DWD's 2026 migration: look around. A bounded crawl (depth 3, at most 6
         # sub-directories per level, so about 45 requests) of the listings, so the next run can pin the new layout.
         rep.say("  crawling the new layout (weather/nwp/v1/m/icon was found by the previous probe):")
-        crawl_listing(http, f"{icon.DWD_BASE}/weather/nwp/v1/m/icon", 4, rep, out, fan_out=8)
-        crawl_listing(http, f"{icon.DWD_BASE}/weather/nwp/v1/m", 1, rep, out)
+        crawl_icon_v1(http, rep, out)
         return rep
     for line in trail:
         rep.say(f"  {line}")
